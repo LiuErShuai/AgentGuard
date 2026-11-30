@@ -1,0 +1,26 @@
+.structure-layout { display: grid; grid-template-columns: minmax(12rem, .85fr) minmax(16rem, 1.15fr) minmax(0, 1.75fr); gap: .8rem; align-items: start; }
+.structure-column { min-width: 0; padding: 1rem; }
+.structure-column h2 { font-size: 1.1rem; }
+.structure-filter { display: flex; flex-wrap: wrap; gap: .4rem; margin: .65rem 0; }
+.structure-filter input, .structure-filter select { min-width: 0; max-width: 100%; min-height: 2rem; border: 1px solid var(--line); border-radius: 6px; padding: .3rem .5rem; background: var(--surface); color: var(--ink); font: inherit; font-size: .875rem; }
+.structure-filter input { width: 100%; }
+.structure-entry-row, .structure-history { margin-top: .65rem; }
+.structure-tree-row { display: flex; align-items: center; gap: .3rem; min-width: 0; width: 100%; padding-right: .25rem; }
+.structure-tree-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.structure-kind { color: var(--muted); margin-left: auto; white-space: nowrap; font-size: .8125rem; }
+.structure-pill { flex: none; font-size: .875rem; border-radius: 999px; padding: .1rem .45rem; color: var(--muted); background: var(--canvas); }
+.structure-pill[data-kind="completed"], .structure-pill[data-kind="added"] { color: #12623b; background: #e6f7eb; }
+.structure-pill[data-kind="failed"], .structure-pill[data-kind="deleted"] { color: #a92929; background: #ffeded; }
+.structure-pill[data-kind="partial"], .structure-pill[data-kind="modified"], .structure-pill[data-kind="unknown"] { color: #8b4f13; background: #fff1db; }
+.structure-detail code, .structure-list, .structure-column code { overflow-wrap: anywhere; }
+.structure-section { border-top: 1px solid var(--line); margin-top: .8rem; padding-top: .7rem; }
+.structure-section h3 { font-size: .95rem; margin-bottom: .35rem; }
+.structure-signatures { display: grid; gap: .35rem; margin: .35rem 0; }
+.structure-signatures div { background: var(--accent-soft); border-radius: 6px; padding: .38rem .55rem; }
+.structure-signatures dt, .structure-values dt { font-size: .875rem; color: var(--muted); }
+.structure-signatures dd, .structure-values dd { margin: 0; }
+.structure-list { padding-left: 1.2rem; margin: .35rem 0; }
+.structure-values { margin: .3rem 0; }
+.diff-focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 1150px) { .structure-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); } .structure-column:last-child { grid-column: 1 / -1; } }
+@media (max-width: 720px) { .structure-layout { grid-template-columns: minmax(0, 1fr); } }

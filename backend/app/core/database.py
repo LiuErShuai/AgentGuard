@@ -4,7 +4,8 @@ from pathlib import Path
 from sqlite3 import Connection
 
 from fastapi import Request
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, event, inspect, text
+from sqlalchemy.engine import Connection as SQLConnection
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry
@@ -14,6 +15,19 @@ from app.core.config import Settings
 
 class Base(DeclarativeBase):
     pass
+
+
+MIGRATION_COMMAND = r".\.venv\Scripts\python.exe -m alembic upgrade head"
+
+
+def project_schema_available(connection: SQLConnection) -> bool:
+    tables_exist = {"projects", "alembic_version"}.issubset(
+        inspect(connection).get_table_names()
+    )
+    return (
+        tables_exist
+        and connection.scalar(text("SELECT 1 FROM alembic_version LIMIT 1")) == 1
+    )
 
 
 def enable_foreign_keys(connection: Connection, _record: ConnectionPoolEntry) -> None:

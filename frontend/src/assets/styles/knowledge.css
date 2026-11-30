@@ -1,0 +1,28 @@
+.knowledge-panel { margin-block: 0.9rem; overflow-wrap: anywhere; }
+.knowledge-field { display: grid; gap: 0.3rem; margin-block: 0.7rem; }
+.knowledge-field input, .knowledge-field textarea {
+  width: min(100%, 60rem);
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.knowledge-evidence {
+  margin-top: 1rem;
+  padding: 0.75rem 0.9rem;
+  border-left: 3px solid var(--accent);
+  background: #f2f6fd;
+}
+.knowledge-evidence header { justify-content: space-between; align-items: start; flex-wrap: wrap; }
+.knowledge-panel pre {
+  margin-block: 0.6rem;
+  border-radius: 6px;
+  background: #101b30;
+  color: #e1eaff;
+  padding: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+}

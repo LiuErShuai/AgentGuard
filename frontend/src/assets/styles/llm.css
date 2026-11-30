@@ -1,0 +1,17 @@
+.llm-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(13rem, 1fr); gap: 1rem; }
+.llm-panel { min-width: 0; overflow-wrap: anywhere; }
+.llm-panel h3 { margin-top: 1rem; }
+.llm-response { grid-column: 1 / -1; }
+.llm-details { margin-block: .65rem; }
+.llm-consent { display: block; margin-block: .4rem; }
+.llm-checks { display: flex; flex-wrap: wrap; gap: .35rem .7rem; font-family: var(--mono, monospace); }
+.llm-output {
+  background: #111c30; color: #e4efff; border-left: 3px solid #6594f0;
+  border-radius: 6px; padding: 1rem; margin-block: .65rem;
+  white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6;
+}
+.llm-usage { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
+.llm-usage dd { margin: 0; font-variant-numeric: tabular-nums; font-family: var(--mono, monospace); }
+.llm-trail { margin-block: .8rem; padding-left: 1.25rem; }
+.llm-trail li { margin-block: .3rem; }
+@media (max-width: 840px) { .llm-layout { grid-template-columns: minmax(0, 1fr); } }

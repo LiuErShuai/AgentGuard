@@ -1,0 +1,25 @@
+:root {
+  --accent: #2563eb;
+  --accent-soft: #edf3ff;
+  --rail: #111827;
+  --rail-border: #29364a;
+  --rail-text: #c5d1e4;
+  --surface: #fff;
+  --canvas: #f5f7fa;
+  --ink: #1f2937;
+  --muted: #526279;
+  --line: #e1e7f0;
+  --danger: #b42323;
+  --success: #14743c;
+  --warning: #9a4d0a;
+  --body-font: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  --display-font: "Bahnschrift", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --mono-font: "Cascadia Code", Consolas, monospace;
+  --top-height: 3.75rem;
+  --nav-wide: 14.25rem;
+  --nav-narrow: 4.25rem;
+  --page-gutter: clamp(1rem, 3.2vw, 3rem);
+  --radius: 12px;
+  --el-color-primary: var(--accent);
+  --el-font-family: var(--body-font);
+}

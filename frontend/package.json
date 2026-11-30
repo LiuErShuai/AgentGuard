@@ -1,18 +1,29 @@
 {
-  "name": "frontend",
+  "name": "agentguard-frontend",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:browser": "node tests/browser.mjs"
   },
   "dependencies": {
-    "vue": "^3.5.46"
+    "@element-plus/icons-vue": "^2.3.2",
+    "axios": "^1.21.1",
+    "echarts": "^6.1.0",
+    "element-plus": "^2.14.9",
+    "pinia": "^4.1.0",
+    "vue": "^3.5.46",
+    "vue-router": "^4.6.5"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.11",
-    "vite": "^8.4.0"
+    "jsdom": "^29.1.1",
+    "playwright-core": "^1.65.1",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }
