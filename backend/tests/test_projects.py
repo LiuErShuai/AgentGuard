@@ -129,6 +129,38 @@ def test_migration_keeps_existing_data_and_matches_models(settings: Settings) ->
                 "llm_call_logs",
                 "prompt_templates",
                 "tool_execution_logs",
+                "agent_workflow_runs",
+                "agent_execution_logs",
+                "agent_findings",
+                "workflow_evidence",
+                "workflow_events",
+                "risk_assessments",
+                "risk_findings",
+                "risk_rule_executions",
+                "risk_recommendations",
+                "evidence_relationships",
+                "risk_reports",
+                "risk_history",
+                "approval_requests",
+                "approval_steps",
+                "approval_assignments",
+                "approval_decisions",
+                "approval_policies",
+                "approval_revisions",
+                "approval_delegations",
+                "approval_audit_logs",
+                "user_notifications",
+                "remediation_sessions",
+                "remediation_versions",
+                "remediation_events",
+                "tasks",
+                "task_attempts",
+                "task_events",
+                "task_dependencies",
+                "task_logs",
+                "comparison_test_plans",
+                "report_catalog",
+                "report_artifacts",
             }
             connection.execute(text("CREATE TABLE preserved (content TEXT)"))
             connection.execute(text("INSERT INTO preserved VALUES ('keep')"))
@@ -137,7 +169,7 @@ def test_migration_keeps_existing_data_and_matches_models(settings: Settings) ->
             assert connection.scalar(text("SELECT content FROM preserved")) == "keep"
             assert (
                 connection.scalar(text("SELECT version_num FROM alembic_version"))
-                == "0006_llm_infrastructure"
+                == "0012_reports"
             )
     finally:
         database.close_database()

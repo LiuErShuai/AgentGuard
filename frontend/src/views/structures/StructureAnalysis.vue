@@ -3,17 +3,20 @@ import { ElButton } from 'element-plus'
 import { reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PageHeader from '../../components/common/PageHeader.vue'
+import StatusTag from '../../components/common/StatusTag.vue'
 import DependencyEntry from '../../components/dependency/DependencyEntry.vue'
 import SymbolDetail from '../../components/structure/SymbolDetail.vue'
 import SymbolTree from '../../components/structure/SymbolTree.vue'
 import { getAnalyzedFile } from '../../api/structures.js'
 import { useStructuresStore } from '../../stores/structures.js'
+import { useReportContext } from '../../stores/reportContext.js'
 import { normalizeError } from '../../utils/error.js'
 import { localDate } from '../../utils/project.js'
 import { analysisStates, symbolChanges, symbolTypes } from '../../utils/structure.js'
 
 const route = useRoute()
 const store = useStructuresStore()
+const context = useReportContext()
 const fileFilters = reactive({ keyword: '', status: '' })
 const symbolFilters = reactive({ keyword: '', symbol_type: '', change_type: '' })
 const fileError = ref('')
@@ -53,6 +56,7 @@ watch(() => [route.params.analysisId, route.query.file], async ([id, fileId], _,
   clear(fileFilters)
   await store.open(id)
   if (controller.signal.aborted || String(store.currentAnalysis?.id) !== String(id)) return
+  context.selectComparison(store.currentAnalysis)
   await loadFiles()
   if (controller.signal.aborted) return
   const first = store.analyzedFiles?.items[0]
@@ -77,7 +81,7 @@ watch(() => [route.params.analysisId, route.query.file], async ([id, fileId], _,
     <DependencyEntry :structure-id="store.currentAnalysis.id" :structure-status="store.currentAnalysis.status" />
     <section class="panel git-workspace">
       <div class="git-inline">
-        <span class="structure-pill" :data-kind="store.currentAnalysis.status">{{ analysisStates[store.currentAnalysis.status] }}</span>
+        <StatusTag :status="store.currentAnalysis.status" :label="analysisStates[store.currentAnalysis.status]" />
         <time>{{ localDate(store.currentAnalysis.created_at) }}</time>
         <span class="git-muted">{{ store.currentAnalysis.analyzer_version }} · {{ store.currentAnalysis.parser_version }}</span>
       </div>

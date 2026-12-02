@@ -301,9 +301,9 @@ class LLMService:
                 await asyncio.sleep(min(4, 0.25 * 2**attempt) + random.uniform(0, 0.15))
         raise AssertionError("Unreachable")
 
-    async def structured(self, request, messages, config, usage):
+    async def structured(self, request, messages, config, usage, output_schema=None):
         self.manager.require_capability("structured")
-        schema = SCHEMAS[request.output_schema]
+        schema = output_schema or SCHEMAS[request.output_schema]
         text = "返回符合以下 Schema 的 JSON 数据。\n" + json_text(
             schema.model_json_schema()
         )
@@ -382,7 +382,7 @@ class LLMService:
         await asyncio.to_thread(self.audit_tool, request_id, scope, item)
         return output, item
 
-    async def events(self, request, mode="chat", stream=False):
+    async def events(self, request, mode="chat", stream=False, *, output_schema=None):
         ident = str(request.request_id or uuid4())
         started = monotonic()
         registered = False
@@ -444,7 +444,7 @@ class LLMService:
                 with tracing_context(enabled=False):
                     if mode == "structured":
                         raw, structured_data = await self.structured(
-                            request, messages, config, tracker
+                            request, messages, config, tracker, output_schema
                         )
                         text = ""
                     else:

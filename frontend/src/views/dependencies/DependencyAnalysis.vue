@@ -3,6 +3,8 @@ import { ElButton } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PageHeader from '../../components/common/PageHeader.vue'
+import StatusTag from '../../components/common/StatusTag.vue'
+import { numericContext, useReportContext } from '../../stores/reportContext.js'
 import DependencyGraph from '../../components/dependency/DependencyGraph.vue'
 import DependencyEvidence from '../../components/dependency/DependencyEvidence.vue'
 import DependencyHistory from '../../components/dependency/DependencyHistory.vue'
@@ -13,6 +15,7 @@ import { localDate } from '../../utils/project.js'
 
 const route = useRoute()
 const store = useDependenciesStore()
+const context = useReportContext()
 const tab = ref('graph')
 const source = ref('')
 const target = ref('')
@@ -51,6 +54,10 @@ watch(() => [analysisId.value, route.query.impact], async ([id, saved], _, onCle
   source.value = target.value = keyword.value = ''
   rememberedPathNodes.value = {}
   await store.open(id)
+  if (active && String(store.current?.id) === id) {
+    context.select(store.current.project_id, store.current.project_name)
+    context.setComparison(store.current.comparison_id,store.current.base_commit_sha,store.current.commit_sha)
+  }
   if (active && saved && /^\d+$/.test(saved) && String(store.current?.id) === id) store.historyDetail(saved)
 }, { immediate: true })
 
@@ -98,7 +105,7 @@ function rememberNode(key) {
   <template v-if="!analysisId">
     <RouterLink class="project-back project-link" to="/dashboard">返回工作台</RouterLink>
     <PageHeader title="依赖影响分析" />
-    <DependencyHistory />
+    <DependencyHistory :project="numericContext(route.query.project)" />
   </template>
   <template v-else>
     <RouterLink v-if="store.current" class="project-back project-link" :to="`/structures/${store.current.structure_analysis_id}`">返回代码结构分析</RouterLink>
@@ -108,7 +115,7 @@ function rememberNode(key) {
     <template v-if="store.current">
       <section class="panel git-workspace" aria-label="依赖统计">
         <div class="git-inline dependency-header">
-          <span class="structure-pill" :data-kind="store.current.status">{{ store.current.status === 'partial' ? '部分完成' : '已完成' }}</span>
+          <StatusTag :status="store.current.status" />
           <label class="dependency-field">分析版本
             <select v-model="filters.side" @change="changeSide">
               <option value="target">目标</option><option v-if="store.current.base_commit_sha" value="base">基准</option>

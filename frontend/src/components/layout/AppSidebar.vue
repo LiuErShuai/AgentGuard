@@ -3,9 +3,12 @@ import { useRoute } from 'vue-router'
 import { computed } from 'vue'
 import { navigation } from '../../router/navigation.js'
 import { useAppStore } from '../../stores/app.js'
+import { useReportContext } from '../../stores/reportContext.js'
 
 const app = useAppStore()
 const route = useRoute()
+const context = useReportContext()
+const scoped = ['/changes', '/dependencies', '/knowledge', '/agents', '/risks', '/tasks', '/reports', '/testing']
 const menuPath = computed(() => route.meta.menuPath || route.path)
 const brandIcon = '/agentguard.svg'
 </script>
@@ -24,6 +27,7 @@ const brandIcon = '/agentguard.svg'
       router
     >
       <el-menu-item v-for="item in navigation" :key="item.path" :index="item.path"
+        :route="scoped.includes(item.path) ? context.destination(item.path) : item.path"
         :aria-label="item.description && !item.available ? item.title + '，待开发' : item.title"
         :aria-current="menuPath === item.path ? 'page' : undefined">
         <el-icon><component :is="item.icon" /></el-icon>

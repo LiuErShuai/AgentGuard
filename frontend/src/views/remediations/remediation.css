@@ -1,0 +1,29 @@
+ .remediation { display:grid; gap:16px; }
+.remediation h1,.remediation h2,.remediation h3 { margin:0; }
+.remediation h1 { font-size:27px; letter-spacing:-.03em; }
+.remediation h2 { font-size:17px; }
+.remediation h3 { font-size:14px; }
+.remediation p,.remediation small { color:#53627a; }
+.remediation p { margin:0; }
+.remediation-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+.remediation-head p { margin-top:7px; }
+.remediation-grid { display:grid; grid-template-columns:minmax(235px, 280px) minmax(0, 1fr); align-items:start; gap:16px; }
+.remediation-main,.remediation-card { display:grid; gap:14px; min-width:0; }
+.remediation-card { padding:18px; border:1px solid #dce4ee; border-radius:12px; background:#fff; }
+.remediation-card.el-card { padding:0; }
+.remediation-card form { display:grid; gap:7px; }
+.remediation-card li { overflow-wrap:anywhere; }
+.remediation-card ul,.remediation-card ol { margin:0; padding-left:22px; }
+.remediation-item { text-align:left; border:1px solid #dce4ee; border-radius:8px; padding:10px; display:grid; gap:7px; background:#f8fafc; color:#253751; cursor:pointer; }
+.remediation-item[aria-current=true] { background:#e8f1fb; border-color:#637f9e; }
+.remediation-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.remediation-row .el-button + .el-button { margin-left:0; }
+.remediation-gates { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.remediation-gates div { display:grid; gap:6px; background:#f1f5fa; padding:10px; border-radius:6px; }
+.remediation-gates a { overflow-wrap:anywhere; color:#174d84; }
+.remediation-hash { word-break:break-all; color:#49637c; }
+.remediation-diff { color:#e7eef7; background:#172333; border-radius:8px; padding:14px; margin:0; overflow:auto; max-height:420px; line-height:1.55; }
+.remediation details pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.remediation-card .el-checkbox { white-space:normal; height:auto; align-items:start; min-height:24px; }
+.remediation-card .el-checkbox__label { white-space:normal; }
+@media (max-width: 850px) { .remediation-grid { grid-template-columns:minmax(0,1fr); } }

@@ -1,15 +1,25 @@
 <script setup>
-import { onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, watch } from 'vue'
 import AppHeader from '../components/layout/AppHeader.vue'
 import AppSidebar from '../components/layout/AppSidebar.vue'
 import { useAppStore } from '../stores/app.js'
 import { useSystemStore } from '../stores/system.js'
+import { useApprovalStore } from '../stores/approvals.js'
+import { useTaskStore } from '../stores/tasks.js'
 
 const app = useAppStore()
 const system = useSystemStore()
+const approval = useApprovalStore()
+const tasks = useTaskStore()
+watch(() => approval.session?.actor_id, (actor) => {
+  tasks.stop()
+  if (actor) tasks.follow()
+}, { immediate:true })
+onBeforeUnmount(tasks.stop)
 if (window.matchMedia('(max-width: 760px)').matches) app.setSidebarCollapsed(true)
 onMounted(() => {
   if (!system.lastCheckedAt && !system.checking) system.refreshSystemStatus()
+  if (!approval.session) approval.restore()
 })
 </script>
 

@@ -103,7 +103,12 @@ class DependencyRepository:
         return rows, total, size
 
     def history(
-        self, query: PageQuery, *, structure_id=None, comparison_id=None
+        self,
+        query: PageQuery,
+        *,
+        structure_id=None,
+        comparison_id=None,
+        project_id=None,
     ) -> dict:
         stmt = select(Analysis, Project.name).join(
             Project, Project.id == Analysis.project_id
@@ -116,6 +121,8 @@ class DependencyRepository:
             stmt = stmt.where(Analysis.structure_analysis_id == structure_id)
         if comparison_id is not None:
             stmt = stmt.where(Analysis.comparison_id == comparison_id)
+        if project_id is not None:
+            stmt = stmt.where(Analysis.project_id == project_id)
         rows, total, size = self.window(stmt.order_by(Analysis.id.desc()), query)
         return page([self.summary(row, name) for row, name in rows], total, query, size)
 
@@ -294,7 +301,9 @@ class DependencyRepository:
             ),
         )
 
-    def impact_history(self, query: PageQuery, analysis_id: int | None = None) -> dict:
+    def impact_history(
+        self, query: PageQuery, analysis_id: int | None = None, *, project_id=None
+    ) -> dict:
         stmt = (
             select(Impact, Project.name)
             .join(Analysis, Analysis.id == Impact.analysis_id)
@@ -305,6 +314,8 @@ class DependencyRepository:
         )
         if analysis_id is not None:
             stmt = stmt.where(Impact.analysis_id == analysis_id)
+        if project_id is not None:
+            stmt = stmt.where(Analysis.project_id == project_id)
         rows, total, size = self.window(stmt.order_by(Impact.id.desc()), query)
         return page(
             [

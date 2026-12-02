@@ -53,6 +53,6 @@ SSE 以 `start`、`token`、`tool_start`、`tool_result`、`usage`、`done` 或 
 
 浏览器的 `/llm` 页面提供模型试验台、模板管理和调用历史。模板管理支持只读浏览、选择版本与预览。工作台状态区显示连接、耗时和用量，响应区展示正文、结构化结果、工具状态与限长证据。
 
-## Phase 09 接口建议
+## Phase 09 接入
 
-后续图节点可接收已验证的 `Scope`，为读取证据复用 `ToolRegistry`、`ToolExecutor` 与 `UnifiedAnalysisContext`，由 `LLMService` 发起模型请求并以请求 ID 关联元数据。图状态应记录证据引用和授权上下文，并使用独立的 Checkpoint 存储。模型调用基础设施保持独立。
+Phase 09 图节点接收已验证的 `Scope`，复用 `ToolRegistry` 和 `ToolExecutor` 收集各角色证据，使用 `PromptRegistry` 渲染版本化模板。内部调用可向 `LLMService` 提供可信的 Pydantic 输出类。公开 LLM API 的输出 Schema 仍由 Phase 08 的枚举控制。模型请求 ID 关联调用元数据与角色尝试。 [工作流与 Checkpoint](multi-agent-architecture.md)

@@ -9,15 +9,18 @@ import KnowledgeSearch from '../../components/knowledge/KnowledgeSearch.vue'
 import { getCommits } from '../../api/commits.js'
 import { getProjects } from '../../api/projects.js'
 import { documentLabels, jobLabels, jobRunning, useKnowledgeStore } from '../../stores/knowledge.js'
+import { numericContext, useReportContext } from '../../stores/reportContext.js'
 import { latestRequests } from '../../utils/latest.js'
 import { localDate } from '../../utils/project.js'
 
 const route = useRoute()
 const router = useRouter()
 const store = useKnowledgeStore()
+const context = useReportContext()
 const data = store.data
 const { run, errors: auxiliaryErrors } = latestRequests()
 const id = computed(() => route.params.knowledgeId)
+const project = computed(() => numericContext(route.query.project))
 const projects = ref([])
 const commits = ref([])
 const commit = ref(null)
@@ -31,7 +34,8 @@ const filters = reactive({ commit_sha: '', document_type: '', keyword: '', page:
 const external = computed(() => data.base?.embedding_provider === 'openai')
 const actionLocked = computed(() => store.busy || jobRunning(data.job))
 
-watch(id, async (value, _, onCleanup) => {
+const listBases = (page) => store.list({ page, page_size:20, project_id:project.value || undefined })
+watch([id,project], async ([value,projectId], _, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   tab.value = 'documents'
@@ -41,12 +45,14 @@ watch(id, async (value, _, onCleanup) => {
   filters.commit_sha = filters.document_type = filters.keyword = ''
   filters.page = 1
   if (!value) {
-    store.list({ page: 1, page_size: 20 })
+    form.project_id = projectId
+    listBases(1)
     run('projects', (options) => getProjects({ page_size: 100 }, options), (result) => { projects.value = result.items })
     return
   }
   await store.open(value)
   if (active && String(data.base?.id) === value && data.base.status !== 'deleting') {
+    context.select(data.base.project_id)
     run('commits', (options) => getCommits(data.base.project_id, { page_size: 100 }, options),
       (result) => { commits.value = result.items })
   }
@@ -139,9 +145,9 @@ function removeDocument(row) {
         </li>
       </ul>
       <div v-if="data.bases?.total > data.bases?.page_size" class="git-pagination">
-        <ElButton size="small" :disabled="data.bases.page === 1" @click="store.list({ page: data.bases.page - 1 })">上一页</ElButton>
+        <ElButton size="small" :disabled="data.bases.page === 1" @click="listBases(data.bases.page - 1)">上一页</ElButton>
         <ElButton size="small" :disabled="data.bases.page * data.bases.page_size >= data.bases.total"
-          @click="store.list({ page: data.bases.page + 1 })">下一页</ElButton>
+          @click="listBases(data.bases.page + 1)">下一页</ElButton>
       </div>
     </section>
   </template>

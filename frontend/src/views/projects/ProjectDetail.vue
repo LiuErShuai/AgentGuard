@@ -1,21 +1,22 @@
 <script setup>
 import { CopyDocument, EditPen, Refresh } from '@element-plus/icons-vue'
-import { ElAlert, ElButton, ElEmpty, ElSkeleton, ElTag } from 'element-plus'
+import { ElAlert, ElButton, ElEmpty, ElSkeleton } from 'element-plus'
 import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PageHeader from '../../components/common/PageHeader.vue'
 import ProjectForm from '../../components/projects/ProjectForm.vue'
 import ProjectStatusTag from '../../components/projects/ProjectStatusTag.vue'
 import { useProjectsStore } from '../../stores/projects.js'
+import { useReportContext } from '../../stores/reportContext.js'
 import { normalizeError } from '../../utils/error.js'
 import { branchLabel, localDate } from '../../utils/project.js'
 
 const route = useRoute()
 const store = useProjectsStore()
+const context = useReportContext()
 const formOpen = ref(false)
 const feedback = ref('')
 const actionError = ref('')
-const future = ['项目知识库', '创建分析任务', '历史分析报告']
 
 watch(() => route.params.id, (id) => {
   formOpen.value = false
@@ -23,6 +24,9 @@ watch(() => route.params.id, (id) => {
   actionError.value = ''
   if (id !== undefined) store.loadDetail(id)
 }, { immediate: true })
+watch(() => store.currentProject, (project) => {
+  if (String(project?.id) === route.params.id) context.select(project.id, project.name)
+}, { immediate:true })
 
 async function refresh() {
   actionError.value = ''
@@ -52,6 +56,7 @@ async function copy(value, label) {
   <PageHeader :title="store.currentProject?.name || '项目详情'"
     :description="store.currentProject?.description || undefined">
     <template v-if="store.currentProject" #actions>
+      <RouterLink :to="'/projects/' + store.currentProject.id + '/dashboard'">项目分析概览</RouterLink>
       <ElButton :icon="EditPen" :disabled="store.mutating" @click="formOpen = true">编辑项目</ElButton>
       <ElButton type="primary" :icon="Refresh" :loading="store.mutating" @click="refresh">刷新仓库状态</ElButton>
     </template>
@@ -109,10 +114,12 @@ async function copy(value, label) {
       <p v-if="store.currentProject.status === 'empty'" class="git-muted">仓库暂无提交，产生提交后可比较。</p>
       <p v-else-if="store.currentProject.status !== 'active'" class="git-error">仓库不可用，可查看已保存的比较。</p>
     </section>
-    <section class="panel project-details" aria-label="后续功能">
-      <div class="section-heading"><h2>后续功能</h2></div>
+    <section class="panel project-details" aria-label="项目业务入口">
+      <div class="section-heading"><h2>项目业务入口</h2></div>
       <ul class="project-future">
-        <li v-for="label in future" :key="label">{{ label }} <ElTag type="info" round>待开发</ElTag></li>
+        <li><RouterLink :to="context.destination('/knowledge')">项目知识库</RouterLink></li>
+        <li><RouterLink :to="context.destination('/tasks')">分析任务</RouterLink></li>
+        <li><RouterLink :to="context.destination('/reports')">历史分析报告</RouterLink></li>
       </ul>
     </section>
     <ProjectForm v-model="formOpen" :project="store.currentProject" />

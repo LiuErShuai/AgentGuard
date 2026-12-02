@@ -1,15 +1,21 @@
 import re
 from functools import lru_cache
 from pathlib import Path
+from tempfile import gettempdir
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
+from app.approvals.schemas import Principal
+from app.risk_engine.schemas import RuleOptions, ScoringWeights
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE = PROJECT_ROOT / "data" / "database" / "agentguard.db"
+PRODUCT_VERSION = (PROJECT_ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 
 class Settings(BaseSettings):
@@ -18,7 +24,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "AgentGuard"
-    app_version: str = "1.0.0"
+    app_version: str = PRODUCT_VERSION
     debug: bool = False
     api_prefix: str = "/api/v1"
     host: str = "127.0.0.1"
@@ -27,6 +33,9 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{DEFAULT_DATABASE.as_posix()}"
     log_dir: Path = PROJECT_ROOT / "data" / "logs"
     cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
+    agentguard_max_request_bytes: int = Field(
+        default=2 * 1024**2, ge=1024, le=32 * 1024**2
+    )
     agentguard_git_timeout_seconds: float = Field(default=30, gt=0, le=120)
     agentguard_max_changed_files: int = Field(default=1000, ge=1, le=1000)
     agentguard_max_file_patch_bytes: int = Field(default=524_288, ge=64, le=1_048_576)
@@ -134,6 +143,95 @@ class Settings(BaseSettings):
     agentguard_llm_max_context_chars: int = Field(default=20000, ge=1000, le=60000)
     agentguard_llm_max_output_chars: int = Field(default=20000, ge=64, le=60000)
     agentguard_llm_log_content: Literal["metadata"] = "metadata"
+    agentguard_langgraph_checkpoint_db_path: Path = (
+        PROJECT_ROOT / "data" / "database" / "workflow-checkpoints.db"
+    )
+    agentguard_langgraph_max_parallel_agents: int = Field(default=4, ge=1, le=8)
+    agentguard_langgraph_disabled_agents: list[
+        Literal[
+            "change_analysis",
+            "code_structure",
+            "dependency_impact",
+            "knowledge",
+            "test_impact",
+        ]
+    ] = Field(default_factory=list, max_length=5)
+    agentguard_langgraph_max_active_workflows: int = Field(default=3, ge=1, le=8)
+    agentguard_langgraph_max_retries: int = Field(default=2, ge=0, le=3)
+    agentguard_langgraph_max_reanalysis: int = Field(default=1, ge=0, le=2)
+    agentguard_langgraph_agent_timeout: float = Field(default=120, gt=0, le=300)
+    agentguard_langgraph_workflow_timeout: float = Field(default=600, gt=0, le=1800)
+    agentguard_langgraph_max_findings: int = Field(default=100, ge=1, le=100)
+    agentguard_langgraph_max_evidence: int = Field(default=200, ge=1, le=200)
+    agentguard_langgraph_max_output_tokens: int = Field(default=1800, ge=128, le=4096)
+    agentguard_langgraph_enable_review_interrupt: bool = False
+    agentguard_approval_enabled: bool = True
+    agentguard_approval_principals: list[Principal] = Field(
+        default_factory=list, max_length=100
+    )
+    agentguard_approval_default_timeout: int = Field(default=1440, ge=1, le=10080)
+    agentguard_approval_max_reviewers: int = Field(default=10, ge=2, le=10)
+    agentguard_approval_max_steps: int = Field(default=5, ge=1, le=10)
+    agentguard_approval_allow_delegation: bool = True
+    agentguard_approval_auto_expire: bool = True
+    agentguard_approval_reminder_enabled: bool = True
+    agentguard_approval_resume_timeout: float = Field(default=60, gt=0, le=120)
+    agentguard_remediation_enabled: bool = True
+    agentguard_remediation_workspace_dir: Path = (
+        Path(gettempdir()) / "agentguard-remediation"
+    )
+    agentguard_remediation_max_patch_files: int = Field(default=5, ge=1, le=10)
+    agentguard_remediation_max_patch_lines: int = Field(default=300, ge=1, le=800)
+    agentguard_remediation_max_retries: int = Field(default=2, ge=0, le=5)
+    agentguard_task_max_concurrent: int = Field(default=6, ge=1, le=16)
+    agentguard_task_queue_capacity: int = Field(default=100, ge=1, le=1000)
+    agentguard_task_max_retries: int = Field(default=2, ge=0, le=5)
+    agentguard_task_default_timeout: int = Field(default=600, ge=1, le=3600)
+    agentguard_task_max_per_project: int = Field(default=2, ge=1, le=16)
+    agentguard_task_recovery_enabled: bool = True
+    agentguard_task_log_retention_days: int = Field(default=30, ge=1, le=365)
+    agentguard_task_event_retention_days: int = Field(default=30, ge=1, le=365)
+    agentguard_task_shutdown_timeout: int = Field(default=30, ge=1, le=120)
+    agentguard_task_log_max_bytes: int = Field(default=10485760, ge=4096, le=104857600)
+    agentguard_sse_heartbeat_seconds: int = Field(default=15, ge=1, le=60)
+    agentguard_sse_max_connections: int = Field(default=50, ge=1, le=200)
+    agentguard_sse_replay_limit: int = Field(default=1000, ge=1, le=5000)
+    agentguard_report_output_dir: Path = PROJECT_ROOT / "data" / "reports"
+    agentguard_report_max_size_mb: int = Field(default=20, ge=1, le=100)
+    agentguard_report_max_concurrent: int = Field(default=2, ge=1, le=6)
+    agentguard_report_timeout_seconds: int = Field(default=120, ge=1, le=1800)
+    agentguard_report_max_findings: int = Field(default=500, ge=1, le=1500)
+    agentguard_report_max_evidence: int = Field(default=1000, ge=1, le=3000)
+    agentguard_dashboard_default_days: int = Field(default=30, ge=1, le=365)
+    agentguard_statistics_max_days: int = Field(default=365, ge=1, le=365)
+    agentguard_graph_max_visible_nodes: int = Field(default=300, ge=1, le=1000)
+    agentguard_graph_max_visible_edges: int = Field(default=1000, ge=1, le=4000)
+
+    @field_validator("agentguard_approval_principals")
+    @classmethod
+    def unique_approval_principals(cls, values):
+        if len({item.user_id for item in values}) != len(values) or len(
+            {item.token_hash for item in values}
+        ) != len(values):
+            raise ValueError("Approval IDs and credentials must be unique")
+        return values
+
+    agentguard_risk_scoring_version: str = Field(
+        default="1.0", pattern=r"^[a-zA-Z0-9_.-]{1,40}$"
+    )
+    agentguard_risk_rule_set_version: str = Field(
+        default="1.0", pattern=r"^[a-zA-Z0-9_.-]{1,40}$"
+    )
+    agentguard_risk_report_version: str = Field(
+        default="1.0", pattern=r"^[a-zA-Z0-9_.-]{1,40}$"
+    )
+    agentguard_risk_weights: ScoringWeights = Field(default_factory=ScoringWeights)
+    agentguard_risk_rules: RuleOptions = Field(default_factory=RuleOptions)
+    agentguard_risk_max_findings: int = Field(default=100, ge=1, le=100)
+    agentguard_risk_graph_max_nodes: int = Field(default=160, ge=12, le=350)
+    agentguard_risk_history_limit: int = Field(default=30, ge=2, le=100)
+    agentguard_risk_report_timeout: float = Field(default=20, gt=0, le=120)
+    agentguard_risk_enable_ai_explanation: bool = False
     agentguard_llm_price_table: dict[str, dict[str, float]] = Field(
         default_factory=dict
     )
@@ -146,6 +244,24 @@ class Settings(BaseSettings):
             if isinstance(value, str) and value.casefold().strip() == "release"
             else value
         )
+
+    @field_validator("cors_origins")
+    @classmethod
+    def validate_origins(cls, values: list[str]) -> list[str]:
+        for value in values:
+            origin = urlsplit(value)
+            if (
+                origin.scheme not in {"http", "https"}
+                or not origin.hostname
+                or origin.username is not None
+                or origin.path
+                or origin.query
+                or origin.fragment
+                or "*" in value
+                or any(character.isspace() for character in value)
+            ):
+                raise ValueError("Expected explicit HTTP origins")
+        return values
 
     @field_validator("log_level")
     @classmethod
@@ -184,7 +300,9 @@ class Settings(BaseSettings):
         path = (PROJECT_ROOT / url.database).resolve()
         return str(url.set(database=path.as_posix()))
 
-    @field_validator("log_dir", "agentguard_chroma_dir")
+    @field_validator(
+        "log_dir", "agentguard_chroma_dir", "agentguard_langgraph_checkpoint_db_path"
+    )
     @classmethod
     def normalize_log_dir(cls, value: Path) -> Path:
         return (PROJECT_ROOT / value).resolve()

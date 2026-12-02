@@ -21,8 +21,18 @@ SQLite 保存本地业务数据。ChromaDB 在后续阶段保存文档分块向�
 | prompt_templates | 提示模板、变量、配置与不可变版本 | 08 |
 | llm_call_logs | 请求、模型、模板版本、用量与状态元数据 | 08 |
 | tool_execution_logs | 工具名称、权限、耗时与状态元数据 | 08 |
-| agent_executions | 隶属于分析任务的结构化执行记录 | 09 |
-| risk_findings | 隶属于分析任务的风险发现与证据 | 10 |
+| agent_workflow_runs | 运行 ID、访问凭据哈希、快照范围、状态和报告 | 09 |
+| agent_execution_logs | 角色、提示版本、模型请求、尝试及真实用量 | 09 |
+| agent_findings | 通过校验的候选风险，运行内按发现 ID 去重 | 09 |
+| workflow_evidence | 保存项目、提交、来源和证据 ID | 09 |
+| workflow_events | 支持游标的阶段和角色事件 | 09 |
+| risk_assessments | 按工作流、输入摘要和评分版本保存风险评估 | 10 |
+| risk_findings | 经校验的风险条目、指纹、评分及来源证据 | 10 |
+| risk_rule_executions | 规则版本、命中、理由、状态和耗时 | 10 |
+| risk_recommendations | 关联风险的人工验证建议 | 10 |
+| evidence_relationships | 单次评估的证据图有向边 | 10 |
+| risk_reports | 按模板版本保存 JSON、Markdown 和 HTML | 10 |
+| risk_history | 评估间的指纹变化和观察状态 | 10 |
 | test_cases | 隶属于分析任务的测试建议和用例 | 11 |
 | test_executions | 关联用例或分析任务的实际执行结果 | 12 |
 | analysis_tasks | 隶属于项目，按工作流需要引入，Phase 13 完善 | 13 |
@@ -64,6 +74,18 @@ Chroma 保存向量、分块正文和标量来源信息。SQLite 管理配置、
 
 模型调用使用唯一的 `request_id`，按项目及创建时间分页，记录模型、模板版本、用量、耗时、状态和脱敏异常代码。工具执行按请求和记录 ID 排序，关联模型调用。项目删除后审计行保留并清空项目外键，删除调用行时相应工具执行行级联清理。审计持久化内容限于元数据。 [大模型基础设施设计](llm-infrastructure-design.md)
 
+## Phase 09 工作流
+
+`0007_agent_workflows` 从 `0006_llm_infrastructure` 增量建表并写入八个角色的提示模板。工作流运行绑定项目与比较。角色尝试以运行、角色及尝试编号唯一，风险与证据也在运行内唯一。项目或比较删除时通过外键清理业务表。回滚移除本期表与模板版本。LangGraph Checkpoint 表由独立 SQLite 的保存器管理。 [多 Agent 架构](multi-agent-architecture.md)
+
+## Phase 10 评分和报告
+
+`0008_risk_engine` 从 `0007_agent_workflows` 增量增加七张表和可选 AI 复核模板。Phase 09 的 `agent_findings` 保留 Agent 候选；`risk_findings` 保存 Phase 10 已定型的评分及引用。评估与工作流、比较、项目以外键绑定，规则、关系、历史和报告归入评估。评估按输入摘要幂等，报告按版本及内容键去重。报告格式直接保存为 SQLite 文本。迁移回滚保留 Phase 09 工作流及候选记录。 [风险引擎架构](risk-engine-architecture.md)
+
+## Phase 11 人工审批
+
+`0009_approval_governance` 增量增加审批请求、步骤、分配、决定、策略、修订、委托、审计和通知表。审批请求保存已授权的只读报告快照与哈希。按项目维护审计哈希链。SQLite 触发器拒绝更新或删除决定和审计。旧工作流、风险评估和报告仍保留。 [审批架构](approval-system-architecture.md)
+
 ## projects
 
 | 字段 | SQLite/ORM 类型 | 约束 |
@@ -86,7 +108,13 @@ Chroma 保存向量、分块正文和标量来源信息。SQLite 管理配置、
 
 后续表优先用整数主键和显式外键，以项目或任务 ID 关联。SQLite 连接启用外键约束。各期在引入外键前明确级联、限制删除或历史保留策略。Phase 03 仅移除 AgentGuard 注册记录，原始目录和 Git 内容独立于业务表。
 
+Phase 12 的 `0010_remediation` 增加修复会话、版本及事件。会话保存项目和来源审批引用。不可变版本统一保存关卡各类内容，摘要与当前版本引用同事务提交。事件支持游标读取。历史修复证据保留，源项目删除后无法继续读取原始文件。工作区代码保存在业务数据库之外。
+
 ## 迁移与仓库探测
+
+Phase 13 的 `0011_tasks` 增加任务、尝试、依赖、事件、日志和独立测试计划。任务创建使用身份与幂等键的唯一约束。任务状态和事件同事务更新，原业务结果以资源引用关联。
+
+Phase 14 的 `0012_reports` 添加统一报告目录和导出产物表。规范内容只在目录保存一次，产物表保存格式、摘要及大小。原风险和修复业务表及历史审批绑定继续保留。
 
 Alembic 复用应用的 SQLite 配置与模型元数据。初始修订 `0001_projects` 是增量建表，已有 Phase 01 SQLite 可原位升级。生产启动仅检查连接和所需表，升级由操作者执行；已有业务库先备份，并检查迁移内容。downgrade 会删除项目表，必须先确认影响。测试通过独立连接运行同一迁移。[Alembic 连接共享文档](https://alembic.sqlalchemy.org/en/latest/cookbook.html#sharing-a-connection-across-one-or-more-programmatic-migration-commands)
 

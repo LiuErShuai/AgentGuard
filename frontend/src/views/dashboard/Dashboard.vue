@@ -7,6 +7,7 @@ import ProjectStats from '../../components/projects/ProjectStats.vue'
 import RecentComparisons from '../../components/diff/RecentComparisons.vue'
 import RecentStructures from '../../components/structure/RecentStructures.vue'
 import DependencyHistory from '../../components/dependency/DependencyHistory.vue'
+import ReportOverview from '../../components/reports/ReportOverview.vue'
 import { apiPrefix } from '../../api/request.js'
 import { navigation } from '../../router/navigation.js'
 import { useAppStore } from '../../stores/app.js'
@@ -43,10 +44,12 @@ const probes = computed(() => [
 <template>
   <PageHeader :title="app.appName" description="智能代码变更风险分析与测试辅助系统">
     <template #context>
-      <div class="release-line"><span>Phase 08 · 大模型基础设施</span>
+      <div class="release-line"><span>本地工作台</span>
         <span class="mono">v{{ app.appVersion }}</span></div>
     </template>
   </PageHeader>
+
+  <ReportOverview />
 
   <section class="panel health-panel" aria-labelledby="health-heading">
     <div class="section-heading">

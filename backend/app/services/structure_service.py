@@ -108,7 +108,9 @@ class StructureService:
         self.settings = settings
         self.repo = StructureRepository(session)
 
-    def create(self, comparison_id: int) -> AnalysisSummary:
+    def create(
+        self, comparison_id: int, *, progress=None, check_cancel=None
+    ) -> AnalysisSummary:
         key = (self.settings.database_url, comparison_id)
         with ACTIVE_LOCK:
             if (
@@ -120,7 +122,9 @@ class StructureService:
                 )
             ACTIVE.add(key)
         try:
-            return self._create(comparison_id)
+            return self._create(
+                comparison_id, progress=progress, check_cancel=check_cancel
+            )
         finally:
             with ACTIVE_LOCK:
                 ACTIVE.remove(key)
@@ -174,7 +178,9 @@ class StructureService:
         except AnalysisError as problem:
             return {"path": path, "error": problem.diagnostic()}
 
-    def _create(self, comparison_id: int) -> AnalysisSummary:
+    def _create(
+        self, comparison_id: int, *, progress=None, check_cancel=None
+    ) -> AnalysisSummary:
         started = utc_now()
         deadline = monotonic() + self.settings.agentguard_ast_timeout_seconds
         comparison = self.repo.find_comparison(comparison_id)
@@ -203,6 +209,8 @@ class StructureService:
         reader = None
         reader_error = None
         for file in files:
+            if progress:
+                progress("AST_FILES", len(file_results), len(files))
             supported = self.supported(file)
             info = {
                 "file_id": file.id,
@@ -261,7 +269,9 @@ class StructureService:
                     "renamed_file": file.change_type == "renamed",
                     "limits": asdict(limits),
                 }
-                data, size = run_isolated(request, deadline - monotonic())
+                data, size = run_isolated(
+                    request, deadline - monotonic(), check_cancel=check_cancel
+                )
                 if size > remaining_budget:
                     remaining_budget = 0
                     raise limit_exceeded()
@@ -293,6 +303,8 @@ class StructureService:
                     warnings=[],
                 )
             file_results.append(info)
+        if progress:
+            progress("AST_PERSIST", len(file_results), len(files))
         stats = collect_stats(comparison, file_results, results)
         total = stats["total_changed_files"]
         incomplete_git = total is None or total > len(files)

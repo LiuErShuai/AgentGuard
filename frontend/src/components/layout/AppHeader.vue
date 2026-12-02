@@ -3,11 +3,14 @@ import { Expand, Fold, Refresh } from '@element-plus/icons-vue'
 import { useRoute } from 'vue-router'
 import { useAppStore } from '../../stores/app.js'
 import { useSystemStore } from '../../stores/system.js'
+import { useReportContext } from '../../stores/reportContext.js'
 import StatusTag from '../common/StatusTag.vue'
+import TaskIndicator from './TaskIndicator.vue'
 
 const app = useAppStore()
 const system = useSystemStore()
 const route = useRoute()
+const context = useReportContext()
 </script>
 
 <template>
@@ -30,6 +33,10 @@ const route = useRoute()
       <el-breadcrumb-item>{{ route.meta.title }}</el-breadcrumb-item>
     </el-breadcrumb>
     <div class="topbar-tools">
+      <RouterLink v-if="context.project" class="project-link" :to="'/projects/'+context.project" aria-label="当前项目">
+        {{ context.projectName || '项目 #'+context.project }}
+      </RouterLink>
+      <TaskIndicator />
       <span class="header-service-label">后端服务</span>
       <StatusTag :status="system.backendStatus" />
       <el-button :icon="Refresh" :loading="system.checking" aria-label="刷新系统状态"

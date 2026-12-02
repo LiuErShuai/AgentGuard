@@ -162,7 +162,7 @@ def test_phase_three_upgrade_preserves_project(settings: Settings) -> None:
             assert session.scalar(select(Project.name)) == "existing"
             assert (
                 session.scalar(text("SELECT version_num FROM alembic_version"))
-                == "0006_llm_infrastructure"
+                == "0012_reports"
             )
     finally:
         database.close_database()

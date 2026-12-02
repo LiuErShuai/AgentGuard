@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import Field
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
@@ -45,6 +46,13 @@ PageParams = Annotated[PageQuery, Query()]
 GraphParams = Annotated[GraphQuery, Query()]
 
 
+class ProjectHistoryQuery(PageQuery):
+    project_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+
+
+HistoryParams = Annotated[ProjectHistoryQuery, Query()]
+
+
 def analysis_service(request: Request, repo: Repository) -> ImpactService:
     return ImpactService(repo.session, request.app.state.settings, repo)
 
@@ -85,13 +93,13 @@ def comparison_history(
 
 
 @router.get("/dependency-analyses")
-def recent(repo: Repository, query: PageParams) -> Page[DependencySummary]:
-    return repo.history(query)
+def recent(repo: Repository, query: HistoryParams) -> Page[DependencySummary]:
+    return repo.history(query, project_id=query.project_id)
 
 
 @router.get("/dependency-impacts")
-def recent_impacts(repo: Repository, query: PageParams) -> Page[dict]:
-    return repo.impact_history(query)
+def recent_impacts(repo: Repository, query: HistoryParams) -> Page[dict]:
+    return repo.impact_history(query, project_id=query.project_id)
 
 
 @router.get(RESOURCE)

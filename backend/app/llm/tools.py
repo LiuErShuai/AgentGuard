@@ -21,7 +21,7 @@ from app.analyzer.types import AnalysisError
 from app.core.exceptions import AppError
 from app.git.commits import get_commit
 from app.git.reader import GitReadError
-from app.knowledge.loaders import PRIVATE_CONTENT, safe_path
+from app.knowledge.loaders import PRIVATE_CONTENT, files_at, safe_path
 from app.knowledge.retrieval import retrieve
 from app.models.dependency import DependencyAnalysisRecord
 from app.models.git_history import ChangeFileRecord, ComparisonRecord
@@ -162,6 +162,7 @@ class SymbolArgs(ProjectArgs):
 
 class DependencyArgs(ProjectArgs):
     dependency_analysis_id: Id
+    include_change_impact: bool = False
 
 
 class NodeArgs(DependencyArgs):
@@ -354,11 +355,55 @@ class ReadEvidence:
 
     def dependency_summary(self, args):
         row = self.dependency.find(args.dependency_analysis_id)
-        return {
+        summary = {
             "commit_sha": self.scope.commit_sha,
             "status": row.status,
             "statistics": row.graph_statistics.get("sides", {}).get(self.side, {}),
         }
+        if not args.include_change_impact:
+            return summary
+        result = self.dependency.result(row.id)
+        change_impact = result["sides"].get(self.side, {})
+        return {
+            **summary,
+            "change_impact": {
+                "id": result["id"],
+                "counts": change_impact.get("counts", {}),
+                "items": [
+                    {
+                        "file_path": item["node"]["file_path"],
+                        "symbol_name": item["node"]["qualified_name"],
+                        "resolution": item["impact_type"],
+                        "depth": item["impact_depth"],
+                        "path_names": item["path_names"][:8],
+                    }
+                    for item in change_impact.get("items", [])[:4]
+                    if not item["node"]["file_path"]
+                    or safe_path(item["node"]["file_path"])
+                ],
+                "truncated": result["truncated"]
+                or len(change_impact.get("items", [])) > 4,
+            },
+        }
+
+    def test_files(self, args):
+        sources, truncated = files_at(
+            self.git.reader(self.project), self.scope.commit_sha
+        )
+        tests = []
+        for source in sources:
+            path = source.path
+            filename = path.rsplit("/", 1)[-1]
+            if (
+                safe_path(path)
+                and filename.endswith(".py")
+                and (filename.startswith("test_") or filename.endswith("_test.py"))
+            ):
+                tests.append({"path": path, "commit_sha": self.scope.commit_sha})
+                if len(tests) == 12:
+                    truncated = True
+                    break
+        return {"items": tests, "truncated": truncated, "candidate_only": True}
 
     def dependents(self, args):
         return self.dependency.neighborhood(
@@ -409,9 +454,15 @@ class ReadEvidence:
                 ),
             ),
         )
+        documents = {
+            row["evidence_id"]: row["document_id"] for row in result["results"]
+        }
         return {
             "commit_sha": result["commit_sha"],
-            "evidence": result["context"]["items"],
+            "evidence": [
+                {**row, "document_id": documents[row["evidence_id"]]}
+                for row in result["context"]["items"]
+            ],
             "warnings": result["warnings"],
         }
 
@@ -458,6 +509,12 @@ class ToolRule:
 
 
 RULES = (
+    ToolRule(
+        "get_candidate_test_files",
+        "只枚举固定提交中命名符合 Python 测试约定的候选路径。",
+        ComparisonArgs,
+        ReadEvidence.test_files,
+    ),
     ToolRule(
         "get_project_info",
         "读取授权项目的公开元信息。",

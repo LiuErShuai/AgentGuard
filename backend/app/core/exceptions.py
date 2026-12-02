@@ -35,7 +35,7 @@ async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
     except ValueError:
         message = "HTTP error"
     if exc.status_code >= 500:
-        request.app.state.logger.error("HTTP error: %s", exc.status_code, exc_info=exc)
+        request.app.state.logger.error("HTTP error: %s", exc.status_code)
     return error_response(
         exc.status_code, f"HTTP_{exc.status_code}", message, exc.headers
     )
@@ -48,12 +48,14 @@ async def validation_error(
 
 
 async def database_error(request: Request, exc: Exception) -> JSONResponse:
-    request.app.state.logger.error("Database unavailable", exc_info=exc)
+    request.app.state.logger.error("Database unavailable (%s)", type(exc).__name__)
     return error_response(503, "DATABASE_UNAVAILABLE", "数据库暂时不可用")
 
 
 async def internal_error(request: Request, exc: Exception) -> JSONResponse:
-    request.app.state.logger.error("Unhandled application error", exc_info=exc)
+    request.app.state.logger.error(
+        "Unhandled application error (%s)", type(exc).__name__
+    )
     return error_response(500, "INTERNAL_ERROR", "服务器内部错误")
 
 

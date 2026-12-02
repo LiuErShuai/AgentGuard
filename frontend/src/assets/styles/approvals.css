@@ -1,0 +1,25 @@
+
+.approval-grid { display:grid; grid-template-columns:minmax(230px,.7fr) minmax(0,1.65fr); gap:1rem; align-items:start; }
+.approval-stack { display:grid; gap:.75rem; min-width:0; }
+.approval-panel { padding:1rem 1.15rem; min-width:0; }
+.approval-panel h2,.approval-panel h3 { margin:0 0 .65rem; }
+.approval-panel label { display:grid; gap:.3rem; }
+.approval-panel input,.approval-panel select,.approval-panel textarea { width:100%; padding:.5rem; border:1px solid #b9c9d4; background:#f9fbfc; color:#193044; border-radius:4px; }
+.approval-panel textarea { resize:vertical; min-height:4rem; }
+.approval-panel code { overflow-wrap:anywhere; font-family:Consolas,monospace; }
+.approval-actions { display:flex; gap:.4rem; flex-wrap:wrap; align-items:center; }
+.approval-actions .el-button + .el-button { margin-left:0; }
+.approval-tabs button,.approval-inbox button { padding:.5rem .65rem; background:#f4f7f8; color:#193044; border:1px solid #becdd5; border-radius:4px; cursor:pointer; }
+.approval-tabs button[aria-pressed="true"],.approval-inbox button[aria-current="true"] { background:#1a4852; color:#f5fbfd; border-color:#1a4852; }
+.approval-inbox { display:grid; gap:.4rem; list-style:none; padding:0; margin:0; }
+.approval-inbox button { width:100%; text-align:left; }
+.approval-summary { display:grid; gap:.45rem; background:#113745; color:#f1f8f8; border-left:5px solid #d19756; border-radius:5px; padding:1rem; }
+.approval-summary strong { color:#f4c58e; font-size:1.15rem; }
+.approval-summary p,.approval-summary h2 { margin:0; }
+.approval-ledger { display:grid; gap:.35rem; list-style:none; border-left:2px solid #669097; padding-left:.9rem; margin:0; }
+.approval-ledger li { border-bottom:1px solid #e1e8eb; padding:.3rem 0; overflow-wrap:anywhere; }
+.approval-metrics { display:flex; gap:1.25rem; flex-wrap:wrap; }
+.approval-metrics strong { display:block; font:700 1.4rem Consolas,monospace; color:#184b55; }
+.approval-panel pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.approval-decision { border-top:2px solid #2d6870; }
+@media (max-width:850px) { .approval-grid { grid-template-columns:1fr; } }

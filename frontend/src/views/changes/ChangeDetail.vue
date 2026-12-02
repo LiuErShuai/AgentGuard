@@ -1,5 +1,6 @@
 <script setup>
-import { ElButton, ElTag } from 'element-plus'
+import { ElButton } from 'element-plus'
+import StatusTag from '../../components/common/StatusTag.vue'
 import { reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PageHeader from '../../components/common/PageHeader.vue'
@@ -8,11 +9,13 @@ import DiffViewer from '../../components/diff/DiffViewer.vue'
 import ComparisonStructureEntry from '../../components/structure/ComparisonStructureEntry.vue'
 import DependencyEntry from '../../components/dependency/DependencyEntry.vue'
 import { useChangesStore } from '../../stores/changes.js'
+import { useReportContext } from '../../stores/reportContext.js'
 import { changeTypes, comparisonStates } from '../../utils/git.js'
 import { localDate } from '../../utils/project.js'
 
 const route = useRoute()
 const store = useChangesStore()
+const context = useReportContext()
 const search = reactive({ keyword: '', change_type: '', is_binary: '', sort_by: 'path', sort_order: 'asc' })
 const selected = ref(null)
 const filePage = ref(1)
@@ -39,6 +42,9 @@ watch(() => [route.params.comparisonId, route.query.file], async ([id, requested
   selected.value = null
   Object.assign(search, { keyword: '', change_type: '', is_binary: '', sort_by: 'path', sort_order: 'asc' })
   await store.open(id)
+  if (route.params.comparisonId === id && String(store.currentComparison?.comparison_id) === id) {
+    context.selectComparison(store.currentComparison)
+  }
   if (route.params.comparisonId === id && route.query.file === requested &&
     String(store.currentComparison?.comparison_id) === id && store.currentComparison.statistics) {
     await loadFiles()
@@ -57,7 +63,7 @@ watch(() => [route.params.comparisonId, route.query.file], async ([id, requested
   <template v-if="store.currentComparison">
     <section class="panel git-workspace">
       <div class="git-inline">
-        <ElTag :type="store.currentComparison.status === 'completed' ? 'success' : 'warning'">{{ comparisonStates[store.currentComparison.status] }}</ElTag>
+        <StatusTag :status="store.currentComparison.status" :label="comparisonStates[store.currentComparison.status]" />
         <span>{{ store.currentComparison.compare_mode === 'parent' ? '父提交比较' : '自定义比较' }}</span>
         <time>{{ localDate(store.currentComparison.created_at) }}</time>
       </div>

@@ -59,9 +59,9 @@ SPECS = (
 )
 
 
-def template_rows() -> list[dict]:
+def template_rows(specs=SPECS) -> list[dict]:
     rows = []
-    for slug, version, name, description, schema, user in SPECS:
+    for slug, version, name, description, schema, user in specs:
         data = {
             "prompt_id": slug,
             "version": version,

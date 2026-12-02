@@ -1,5 +1,6 @@
 <script setup>
-import { ElAlert, ElButton, ElDialog, ElTag } from 'element-plus'
+import { ElAlert, ElButton, ElDialog } from 'element-plus'
+import StatusTag from '../../components/common/StatusTag.vue'
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { deleteComparison } from '../../api/changes.js'
@@ -61,7 +62,7 @@ async function remove() {
             <td class="mono">{{ shortSha(row.base_commit_sha) }} → {{ shortSha(row.target_commit_sha) }}</td>
             <td>{{ row.compare_mode === 'parent' ? '父提交' : '自定义' }}</td>
             <td>{{ row.statistics ? `${row.statistics.total_files} / +${row.statistics.total_additions} −${row.statistics.total_deletions}` : '—' }}</td>
-            <td><ElTag :type="row.status === 'completed' ? 'success' : 'warning'">{{ comparisonStates[row.status] }}</ElTag></td>
+            <td><StatusTag :status="row.status" :label="comparisonStates[row.status]" /></td>
             <td>{{ localDate(row.created_at) }}</td>
             <td><RouterLink class="project-link" :to="`/changes/${row.comparison_id}`">查看</RouterLink>
               <ElButton text type="danger" @click="ask(row)">删除</ElButton></td>

@@ -7,6 +7,7 @@ import CommitSelector from '../../components/git/CommitSelector.vue'
 import ProjectPicker from '../../components/git/ProjectPicker.vue'
 import { useChangesStore } from '../../stores/changes.js'
 import { useCommitsStore } from '../../stores/commits.js'
+import { numericContext, useReportContext } from '../../stores/reportContext.js'
 import { normalizeError } from '../../utils/error.js'
 import { shortSha } from '../../utils/git.js'
 
@@ -14,6 +15,7 @@ const route = useRoute()
 const router = useRouter()
 const changes = useChangesStore()
 const commits = useCommitsStore()
+const context = useReportContext()
 const project = ref('')
 const initialBase = ref('')
 const initialTarget = ref('')
@@ -29,7 +31,7 @@ const recent = computed(() => commits.commits?.items || [])
 
 watch(() => [route.query.project, route.query.mode, route.query.base, route.query.target],
   ([id, mode, baseSha, targetSha]) => {
-    project.value = typeof id === 'string' && /^\d+$/.test(id) ? id : ''
+    project.value = numericContext(id)
     changes.compareMode = mode === 'custom' ? 'custom' : 'parent'
     initialBase.value = typeof baseSha === 'string' ? baseSha : ''
     initialTarget.value = typeof targetSha === 'string' ? targetSha : ''
@@ -37,10 +39,14 @@ watch(() => [route.query.project, route.query.mode, route.query.base, route.quer
 watch(project, async (id) => {
   submitError.value = ''
   await commits.open(id || null)
+  if (project.value === id && String(commits.selectedProject?.id) === id) {
+    context.select(id, commits.selectedProject.name)
+  }
   if (eligible.value && project.value === id) await commits.loadCommits(id, { page_size: 20 })
 }, { immediate: true })
 watch(target, () => { parent.value = 0 })
 function chooseProject(id) {
+  context.select(id)
   router.replace({ path: '/changes', query: id ? { project: id } : {} })
 }
 function swap() {

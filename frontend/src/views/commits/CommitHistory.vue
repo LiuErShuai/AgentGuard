@@ -1,5 +1,6 @@
 <script setup>
 import { ElAlert, ElButton, ElTag } from 'element-plus'
+import { useReportContext } from '../../stores/reportContext.js'
 import { reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '../../components/common/PageHeader.vue'
@@ -10,6 +11,7 @@ import { copyGitText } from '../../utils/git.js'
 import { localDate } from '../../utils/project.js'
 
 const route = useRoute()
+const context = useReportContext()
 const router = useRouter()
 const store = useCommitsStore()
 const filters = reactive({ keyword: '', sha: '', author: '', since: '', until: '' })
@@ -58,7 +60,10 @@ watch(() => route.params.id, async (id) => {
   submitted.value = {}
   Object.assign(filters, { keyword: '', sha: '', author: '', since: '', until: '' })
   await store.open(id)
-  if (route.params.id === id && String(store.selectedProject?.id) === String(id)) await refresh()
+  if (route.params.id === id && String(store.selectedProject?.id) === String(id)) {
+    context.select(id, store.selectedProject.name)
+    await refresh()
+  }
 }, { immediate: true })
 </script>
 

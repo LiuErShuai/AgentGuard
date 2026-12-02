@@ -6,17 +6,21 @@ import { latestRequests } from '../../utils/latest.js'
 import { localDate } from '../../utils/project.js'
 import { impactLabels } from '../../utils/dependency.js'
 
-const props = defineProps({ compact: Boolean })
+const props = defineProps({ compact: Boolean, project: String })
 const history = ref(null)
 const impacts = ref(null)
 const { loading, errors, run } = latestRequests()
 function load(page = 1) {
-  return run('history', (options) => getDependencyHistory({ page, page_size: props.compact ? 3 : 15 }, options),
+  return run('history', (options) => getDependencyHistory({
+    page, page_size: props.compact ? 3 : 15, project_id:props.project || undefined,
+  }, options),
     (value) => { history.value = value })
 }
-watch(() => props.compact, () => {
+watch(() => [props.compact,props.project], () => {
+  history.value = impacts.value = null
   load()
-  run('impacts', (options) => getImpactHistory(null, { page_size: 3 }, options), (value) => { impacts.value = value })
+  run('impacts', (options) => getImpactHistory(null, { page_size: 3, project_id:props.project || undefined }, options),
+    (value) => { impacts.value = value })
 }, { immediate: true })
 </script>
 
@@ -25,7 +29,7 @@ watch(() => props.compact, () => {
     <div class="section-heading">
       <div><h2>{{ compact ? '最近依赖分析' : '依赖分析记录' }}</h2><p v-if="history">已保存 {{ history.total }} 条依赖分析</p></div>
       <RouterLink v-if="compact" class="project-link" to="/dependencies">查看全部</RouterLink>
-      <RouterLink v-else class="project-link" to="/changes/history">打开 Git 比较历史</RouterLink>
+      <RouterLink v-else class="project-link" :to="{path:'/changes/history',query:{project:project || undefined}}">打开 Git 比较历史</RouterLink>
     </div>
     <p v-if="loading.history" role="status">正在读取依赖分析…</p>
     <p v-else-if="errors.history" class="git-error" role="alert">{{ errors.history }}</p>

@@ -20,6 +20,11 @@ class DatabaseHealth(BaseModel):
     connected: Literal[True] = True
 
 
+class ReadinessHealth(BaseModel):
+    status: Literal["ready", "degraded", "unavailable"]
+    checks: dict[str, Literal["ready", "unavailable", "unconfigured"]]
+
+
 class ErrorResponse(BaseModel):
     code: str
     message: str

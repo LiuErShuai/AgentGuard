@@ -1,8 +1,36 @@
-# AgentGuard
+# AgentGuard 1.0.0
 
-AgentGuard 是面向软件开发人员的本地代码变更风险分析与测试辅助系统。Phase 08 支持 Git 版本比较、Python 结构与依赖分析、历史提交知识检索，以及使用 DeepSeek 的模型工作台。
+AgentGuard 是面向软件开发人员的 Windows 本地代码变更风险分析与测试辅助系统。使用 Git、Python AST、依赖和可选的多 Agent 证据查看风险、跟踪审批与静态修复验证并导出报告。
 
-后端使用 Python 3.11+、FastAPI、Uvicorn、Pydantic 2、pydantic-settings、SQLAlchemy 2 和 SQLite。Alembic 管理迁移，GitPython 读取本地 Git 元数据及 Diff，Python 标准库 AST 解析历史快照。前端使用 JavaScript、Vue 3、Vite、Element Plus、Pinia、Vue Router 和 Axios。ECharts 供后续可视化使用。
+## Windows 快速开始
+
+在项目根目录打开 PowerShell，需要 Python 3.11、Git 和 Node.js 20.19 或 22.12 以上的受支持版本。
+
+```powershell
+python -m venv backend\.venv
+.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-windows-py311.lock
+npm.cmd --prefix frontend ci
+powershell -ExecutionPolicy Bypass -File .\scripts\start.ps1
+```
+
+使用脚本输出的本机地址。默认应用在 `http://127.0.0.1:8000`，Swagger 在 `/docs`。正式模式由 FastAPI 提供前端生产构建和 API。开发模式可运行 `start.ps1 -Mode development`。使用 `status.ps1`、`restart.ps1`、`stop.ps1` 管理服务。
+
+[用户手册](docs/user-guide/README.md) · [开发者手册](docs/developer-guide/README.md) · [安装部署](docs/operations/deployment.md) · [备份与恢复](docs/operations/backup-and-recovery.md) · [1.0.0 发布说明](docs/releases/v1.0.0.md) · [最终验收](docs/acceptance/Phase-16-summary.md)
+
+最终交付收尾记录包含真实 DeepSeek 结果、源码包校验、候选提交和运行限制。模型配置与敏感值的处理见本机环境变量说明。
+
+[最终交付报告](docs/acceptance/final-delivery-summary.md) · [最终发布说明](docs/releases/v1.0.0-final-release.md) · [已知限制](docs/acceptance/final-known-limitations.md) · [安全边界](docs/operations/final-security-boundaries.md) · [环境变量](docs/operations/environment-configuration.md)
+
+```mermaid
+flowchart LR
+    Vue["Windows 浏览器 · Vue"] --> FastAPI["FastAPI · API 与 SSE"]
+    FastAPI --> SQLite["SQLite · 历史与任务"]
+    FastAPI --> Git["Git 快照 · AST · 依赖"]
+    FastAPI --> Graph["LangGraph · 可选模型"]
+    Graph --> Chroma["Chroma · 项目知识库"]
+```
+
+后端使用 Python 3.11+、FastAPI、Uvicorn、Pydantic 2、pydantic-settings、SQLAlchemy 2 和 SQLite。Alembic 管理迁移，GitPython 读取本地 Git 元数据及 Diff，Python 标准库 AST 解析历史快照。前端使用 JavaScript、Vue 3、Vite、Element Plus、Pinia、Vue Router、Axios 和 ECharts。
 
 | 目录 | 用途 |
 | --- | --- |
@@ -246,3 +274,48 @@ Set-Location backend
 API 汇总在 Swagger 的 Language model 标签下，默认前缀为 `/api/v1/llm`。模型缺少配置时，项目、Git、结构、依赖和本地知识库接口可照常使用。
 
 参见[大模型架构](docs/architecture/llm-infrastructure-design.md)、[Phase 08 任务书](docs/development/Phase-08.md)和[验收总结](docs/acceptance/Phase-08-summary.md)。
+
+## Agent 工作流
+
+安装更新后的后端依赖，并迁移至 Alembic `0007_agent_workflows`。沿用已有的 Windows 模型环境变量，启动前后端后在 `/agents` 选择已保存的 Git 比较。可选同一次比较的结构与依赖分析，以及已索引目标提交的知识库。确认外部发送范围后启动分析。工作台实时显示角色、事件和来源；勾选人工复核后可以查看待复核结果并继续。
+
+工作流历史与浏览器生成的本地访问凭据关联。服务重启后，使用原浏览器及原运行 ID 恢复。Checkpoint 默认使用业务库旁的独立文件，也可通过 `AGENTGUARD_LANGGRAPH_CHECKPOINT_DB_PATH` 配置。
+
+参见[多 Agent 架构与 API](docs/architecture/multi-agent-architecture.md)、[Phase 09 任务书](docs/development/Phase-09.md)和[验收总结](docs/acceptance/Phase-09-summary.md)。
+
+## 风险评估与报告
+
+将后端业务库迁移至 `0008_risk_engine`。在 `/agents` 完成分析后，从同一个浏览器打开 `/risks`，选择对应工作流并生成评估。评分页展示各维度依据，证据页可聚焦单条风险，历史页选择同项目的另一个提交。报告可预览或下载为 JSON、Markdown、HTML。
+
+确定性评估无需额外模型请求。可用 Windows 环境变量 `AGENTGUARD_RISK_WEIGHTS` 和 `AGENTGUARD_RISK_RULES` 配置权重与规则阈值。AI 复核重点需在后端配置与本次操作中均获准。
+
+参见[风险引擎与规则](docs/architecture/risk-engine-architecture.md)、[风险 API](docs/architecture/risk-api.md)及[Phase 10 验收总结](docs/acceptance/Phase-10-summary.md)。
+
+## 人工审批
+
+将后端迁移至 `0009_approval_governance`。为项目设置负责人、发起人和独立审批人的 Windows 环境变量配置，再在原工作流浏览器打开 `/approvals` 登录。选择已保存的风险报告，可创建审批、查看证据、复核风险并处理决定。项目负责人可管理审批策略与分配，审计员可校验审计链。
+
+审批身份、角色配置和恢复边界参见[审批权限与 API](docs/architecture/approval-security-design.md)、[审批架构](docs/architecture/approval-system-architecture.md)和[Phase 11 验收总结](docs/acceptance/Phase-11-summary.md)。
+## Phase 12 修复与验证
+
+在「代码修复与验证」中从已批准的风险报告建立修复任务。批准补丁后，在独立 Worktree 中进行本地静态验证，可直接生成风险对比和验证报告。项目测试记录为 `NOT_RUN`。
+
+[修复权限与接口](docs/architecture/remediation-architecture.md) · [本地验证边界](docs/architecture/sandbox-security-design.md) · [Phase 12 验收](docs/acceptance/Phase-12-summary.md)
+
+## Phase 13 任务中心
+
+升级数据库至 `0011_tasks` 后，使用现有 Windows 启动脚本运行单个后端 Worker。从侧边栏进入「任务中心」，用已配置的 Phase 11 身份登录，再选择项目和业务范围。任务历史和统一事件流支持重连，业务结果可从任务详情打开。
+
+[任务管理](docs/architecture/task-management-design.md) · [统一事件流](docs/architecture/unified-sse-design.md) · [Phase 13 验收](docs/acceptance/Phase-13-summary.md)
+
+## Phase 14 统一报告
+
+数据库升级到 `0012_reports` 后，可以使用原有审批身份登录报告中心，选择固定项目和提交生成报告。导出任务通过任务中心运行，支持 JSON、Markdown 和离线 HTML。项目概览显示实际报告、风险和测试状态。
+
+[报告架构](docs/architecture/unified-reporting-design.md) · [报告 API](docs/architecture/report-api.md) · [统计口径](docs/architecture/statistics-design.md) · [Phase 14 验收](docs/acceptance/Phase-14-summary.md)
+
+## Phase 15 本地质量验收
+
+Windows 本地服务可通过 `/api/v1/health/ready` 检查 SQLite 和任务 Worker，通过 `/api/v1/health/dependencies` 检查 Chroma、报告存储和模型配置。备份工具可以在运行中制作一致 SQLite 快照，校验后恢复到新文件。动态项目测试需满足隔离条件，当前静态验证记录为 `NOT_RUN`。
+
+[环境变量](docs/operations/environment-configuration.md) · [备份恢复](docs/operations/backup-and-recovery.md) · [故障排查](docs/operations/troubleshooting.md) · [Phase 15 验收](docs/acceptance/Phase-15-summary.md)

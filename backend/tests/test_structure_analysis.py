@@ -427,7 +427,7 @@ def test_upgrade_preserves_existing_comparison(settings: Settings):
             )
             assert (
                 session.scalar(text("SELECT version_num FROM alembic_version"))
-                == "0006_llm_infrastructure"
+                == "0012_reports"
             )
     finally:
         database.close_database()
