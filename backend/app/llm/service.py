@@ -14,7 +14,7 @@ from sqlalchemy import inspect, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import AppError
-from app.llm.model_manager import ModelManager, failure
+from app.llm.model_manager import API_PROVIDER, ModelManager, failure
 from app.llm.prompts import RULES, PromptRegistry
 from app.llm.tools import (
     ToolExecutor,
@@ -161,8 +161,6 @@ class LLMService:
         safe_content(content)
         for secret in (
             self.manager.credential,
-            self.settings.deepseek_api_key,
-            self.settings.openai_api_key,
             self.settings.agentguard_embedding_api_key,
         ):
             if (
@@ -213,8 +211,8 @@ class LLMService:
                 ]
             row = LLMCallLog(
                 request_id=request_id,
-                provider=self.settings.agentguard_llm_provider,
-                model=self.settings.agentguard_llm_model,
+                provider=API_PROVIDER,
+                model=self.settings.openai_model,
                 project_id=scope.project_id if scope else None,
                 prompt_id=prompt.prompt_id if prompt else None,
                 prompt_version=prompt.version if prompt else None,
@@ -246,7 +244,24 @@ class LLMService:
                     context.evidence_references,
                 ):
                     if weighted:
-                        weighted.pop()
+                        removed = weighted.pop()
+                        if weighted is context.retrieved_knowledge:
+                            ident = removed["evidence_id"]
+                            if ident in context.evidence_references:
+                                context.evidence_references.remove(ident)
+                            if (
+                                context.code_coverage is not None
+                                and not context.code_coverage.get("budget_limited")
+                                and removed.get("context_role")
+                                in {"definition", "dependency", "import"}
+                            ):
+                                context.code_coverage.update(
+                                    status="UNKNOWN", budget_limited=True
+                                )
+                                context.limitations.append(
+                                    "模型上下文未保留完整代码证据，"
+                                    "缺失事实应标为 UNKNOWN。"
+                                )
                         break
                 else:
                     raise AppError("LLM_CONTEXT_LIMIT", "分析摘要超过输入限制。", 422)
@@ -397,7 +412,7 @@ class LLMService:
         def cost():
             return tracker.cost(
                 self.settings.agentguard_llm_price_table,
-                self.settings.agentguard_llm_model,
+                self.settings.openai_model,
             )
 
         try:
@@ -583,7 +598,7 @@ class LLMService:
             usage = tracker.report()
             result = CallResponse(
                 request_id=ident,
-                model=self.settings.agentguard_llm_model,
+                model=self.settings.openai_model,
                 content=text,
                 structured_data=structured_data,
                 tool_calls=tools_done,

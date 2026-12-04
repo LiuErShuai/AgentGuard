@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createApp } from 'vue'
 import { beforeEach, expect, it, vi } from 'vitest'
 import * as api from '../src/api/knowledge.js'
+import IndexingProgress from '../src/components/knowledge/IndexingProgress.vue'
 import KnowledgeSearch from '../src/components/knowledge/KnowledgeSearch.vue'
 import { useKnowledgeStore } from '../src/stores/knowledge.js'
 
@@ -66,6 +67,25 @@ it('displays snippets as literal untrusted evidence', () => {
     expect(element.textContent).toContain(literal)
     expect(element.querySelector('img')).toBeNull()
     expect(element.textContent).toContain('readme.md · L1–2')
+  } finally {
+    app.unmount()
+  }
+})
+
+it.each([
+  ['completed', '已完成', { path: '__init__.py', reason: '空白文本，无需索引。', code: 'EMPTY_DOCUMENT' }],
+  ['partial', '部分完成', { path: 'bad.pdf', reason: 'PDF 文件格式无效。' }],
+  ['failed', '失败', { path: 'order.py', reason: 'ChromaDB 无法写入向量或元数据。' }],
+])('renders the indexing state %s and its file detail', (status, label, issue) => {
+  const element = document.createElement('div')
+  const app = createApp(IndexingProgress, {
+    job: { status, progress: 100, commit_sha: 'a'.repeat(40), issues: [issue] },
+  })
+  app.mount(element)
+  try {
+    expect(element.querySelector('[role=status]').textContent).toBe(label)
+    expect(element.querySelector('details').textContent).toContain(issue.reason)
+    expect(element.textContent.includes('正常跳过')).toBe(status === 'completed')
   } finally {
     app.unmount()
   }

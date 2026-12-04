@@ -1,27 +1,33 @@
+import { readFileSync } from 'node:fs'
+
 const apiPath = /^(?:\/[A-Za-z0-9_-]+)+$/
+const projectConfigPath = new URL('../agentguard.config.json', import.meta.url)
 
-export function localConfig(env = process.env) {
-  const host = env.AGENTGUARD_FRONTEND_HOST || '127.0.0.1'
-  const port = Number(env.AGENTGUARD_FRONTEND_PORT || 5173)
-  const backend = new URL(env.AGENTGUARD_BACKEND_URL || 'http://127.0.0.1:8000')
-  const apiPrefix = env.VITE_API_PREFIX || '/api/v1'
+function origin(host, port) {
+  const address = host.includes(':') ? `[${host}]` : host
+  return `http://${address}:${port}`
+}
 
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error('AGENTGUARD_FRONTEND_PORT must be between 1 and 65535')
+export function localConfig(config = JSON.parse(readFileSync(projectConfigPath, 'utf8').replace(/^\uFEFF/, ''))) {
+  const { host: backendHost, port: backendPort, api_prefix: apiPrefix,
+    frontend_host: host, frontend_port: port } = config
+  for (const [name, value] of Object.entries({ port: backendPort, frontend_port: port })) {
+    if (!Number.isInteger(value) || value < 1 || value > 65535) {
+      throw new Error(`${name} must be between 1 and 65535`)
+    }
   }
-  if (!['http:', 'https:'].includes(backend.protocol) || backend.username ||
-    backend.password || backend.pathname !== '/' || backend.search || backend.hash) {
-    throw new Error('AGENTGUARD_BACKEND_URL must be an HTTP(S) origin')
+  for (const [name, value] of Object.entries({ host: backendHost, frontend_host: host })) {
+    if (typeof value !== 'string' || !/^[a-z\d.:-]+$/i.test(value)) {
+      throw new Error(`${name} must be a hostname or IP address`)
+    }
   }
-  if (!apiPath.test(apiPrefix)) {
-    throw new Error('VITE_API_PREFIX must be a path such as /api/v1')
+  if (typeof apiPrefix !== 'string' || !apiPath.test(apiPrefix)) {
+    throw new Error('api_prefix must be a path such as /api/v1')
   }
-  return { host, port, backendOrigin: backend.origin, apiPrefix }
+  return { host, port, backendOrigin: new URL(origin(backendHost, backendPort)).origin, apiPrefix }
 }
 
 export function frontendOrigin({ host, port }) {
   const localHost = { '0.0.0.0': '127.0.0.1', '::': '::1' }[host] || host
-  const address = localHost.includes(':') && !localHost.startsWith('[')
-    ? `[${localHost}]` : localHost
-  return `http://${address}:${port}`
+  return origin(localHost, port)
 }

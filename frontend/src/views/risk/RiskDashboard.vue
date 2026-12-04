@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import * as api from '../../api/riskAssessment.js'
 import { listWorkflows } from '../../api/agentWorkflow.js'
 import RiskChart from '../../components/risk/RiskChart.vue'
+import RiskNarrative from '../../components/risk/RiskNarrative.vue'
 import StatusTag from '../../components/common/StatusTag.vue'
 import RiskEvidenceGraph from '../../components/risk/RiskEvidenceGraph.vue'
 import { selectableBaseline, useRiskAssessmentStore } from '../../stores/riskAssessment.js'
@@ -283,6 +284,7 @@ async function download() {
               <h3>{{ finding.title }} · {{ finding.score.severity }}</h3>
               <p>{{ finding.category }} · 分数 {{ finding.score.score ?? '未知' }} · {{ finding.confidence.level }} 可信度</p>
               <p>{{ finding.source_agents.join('、') }}</p>
+              <RiskNarrative :finding="finding" />
               <ul><li v-for="(line, index) in finding.explanation" :key="index">{{ line }}</li></ul>
               <ul class="risk-rows"><li v-for="item in proof" :key="item.evidence_id">
                 <code>{{ item.evidence_id }}</code> · {{ item.source_type }} · {{ item.file_path || item.content_summary }}

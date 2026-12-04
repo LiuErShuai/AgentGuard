@@ -6,6 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.database import project_schema_available
 from app.core.exceptions import AppError
+from app.llm.model_manager import MISSING_CONFIGURATION
 from app.schemas.health import (
     DatabaseHealth,
     ErrorResponse,
@@ -73,9 +74,7 @@ def dependencies(request: Request) -> ReadinessHealth:
         checks["model_configuration"] = "ready"
     except AppError as error:
         checks["model_configuration"] = (
-            "unconfigured"
-            if error.code in {"LLM_KEY_MISSING", "LLM_MODEL_MISSING"}
-            else "unavailable"
+            "unconfigured" if error.code in MISSING_CONFIGURATION else "unavailable"
         )
     return ReadinessHealth(
         status="ready"

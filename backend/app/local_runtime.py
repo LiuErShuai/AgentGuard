@@ -74,6 +74,8 @@ def runtime_config(settings) -> dict:
         return {
             "host": settings.host,
             "port": settings.port,
+            "frontend_host": settings.frontend_host,
+            "frontend_port": settings.frontend_port,
             "prefix": settings.api_prefix,
             "version": settings.app_version,
             "python": platform.python_version(),
@@ -81,7 +83,7 @@ def runtime_config(settings) -> dict:
             "chroma": str(settings.agentguard_chroma_dir),
             "reports": str(settings.agentguard_report_output_dir),
             "logs": str(settings.log_dir),
-            "checkpoint": str(settings.agentguard_langgraph_checkpoint_db_path),
+            "checkpoint": str(settings.checkpoint_db_path),
             "workspace": str(settings.agentguard_remediation_workspace_dir),
         }
     finally:

@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -6,6 +7,7 @@ from pydantic import ValidationError
 from pydantic_settings import DotEnvSettingsSource
 from sqlalchemy.engine import make_url
 
+from app.core import config
 from app.core.config import DEFAULT_DATABASE, PROJECT_ROOT, Settings
 
 
@@ -26,19 +28,43 @@ def test_defaults() -> None:
     )
     assert settings.log_dir == PROJECT_ROOT / "data" / "logs"
     assert Path(make_url(settings.database_url).database or "") == DEFAULT_DATABASE
+    assert settings.checkpoint_db_path == (
+        PROJECT_ROOT / "data" / "database" / "agentguard.workflows.db"
+    )
     assert settings.cors_origins == ["http://127.0.0.1:5173", "http://localhost:5173"]
 
 
-def test_environment_overrides_and_json_cors(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("APP_NAME", "Local AgentGuard")
-    monkeypatch.setenv("PORT", "9001")
-    monkeypatch.setenv("LOG_LEVEL", "warning")
-    monkeypatch.setenv("CORS_ORIGINS", '["http://localhost:7000"]')
-    settings = Settings()
+def test_project_file_overrides_and_json_cors(tmp_path, monkeypatch):
+    path = tmp_path / "agentguard.config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "app_name": "Local AgentGuard",
+                "host": "127.0.0.1",
+                "port": 9001,
+                "api_prefix": "/local/v1",
+                "frontend_host": "localhost",
+                "frontend_port": 7000,
+                "log_level": "warning",
+                "cors_origins": ["http://localhost:7000"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(config, "PROJECT_CONFIG_FILE", path)
+    monkeypatch.setenv("PORT", "9999")
+    monkeypatch.setenv("LOG_LEVEL", "critical")
+    monkeypatch.setenv("CORS_ORIGINS", "invalid-json")
+    monkeypatch.setenv("DATABASE_URL", "ignored")
+    monkeypatch.setenv("AGENTGUARD_APPROVAL_PRINCIPALS", "invalid-json")
+    settings = config.get_settings.__wrapped__()
     assert settings.app_name == "Local AgentGuard"
     assert settings.port == 9001
     assert settings.log_level == "WARNING"
     assert settings.cors_origins == ["http://localhost:7000"]
+    assert settings.frontend_port == 7000
+    assert not settings.agentguard_approval_principals
+    assert settings.checkpoint_db_path == DEFAULT_DATABASE.with_suffix(".workflows.db")
 
 
 @pytest.mark.parametrize(
@@ -64,10 +90,16 @@ def test_paths_are_independent_of_working_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(
+        "AGENTGUARD_LANGGRAPH_CHECKPOINT_DB_PATH", str(tmp_path / "legacy.db")
+    )
     assert Path(make_url(Settings().database_url).database or "") == DEFAULT_DATABASE
     settings = Settings(database_url="sqlite:///data/database/alternate.db")
     assert Path(make_url(settings.database_url).database or "") == (
         PROJECT_ROOT / "data" / "database" / "alternate.db"
+    )
+    assert settings.checkpoint_db_path == (
+        PROJECT_ROOT / "data" / "database" / "alternate.workflows.db"
     )
 
 

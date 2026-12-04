@@ -41,7 +41,7 @@ def test_oversized_stream_is_rejected_without_dispatch(settings):
 def test_origins_and_credential_redaction(settings):
     with pytest.raises(ValidationError):
         Settings(cors_origins=["*"])
-    settings.agentguard_llm_api_key = SecretStr("synthetic-model-key")
+    settings.openai_api_key = SecretStr("synthetic-model-key")
     with TestClient(create_app(settings)) as client:
         client.app.state.logger.warning("Authorization: Bearer fixture-value")
         client.app.state.logger.warning(
@@ -62,9 +62,7 @@ def test_origins_and_credential_redaction(settings):
 def test_health_reports_storage_and_core_separately(settings, tmp_path):
     settings.agentguard_chroma_dir = tmp_path / "chroma"
     settings.agentguard_report_output_dir = tmp_path / "reports"
-    settings.agentguard_llm_api_key = settings.deepseek_api_key = (
-        settings.openai_api_key
-    ) = None
+    settings.openai_api_key = None
     with TestClient(create_app(settings)) as client:
         ready = client.get("/api/v1/health/ready")
         assert ready.status_code == 503

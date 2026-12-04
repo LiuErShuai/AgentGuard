@@ -1,12 +1,17 @@
+import json
 import re
 from functools import lru_cache
 from pathlib import Path
-from tempfile import gettempdir
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
@@ -14,8 +19,18 @@ from app.approvals.schemas import Principal
 from app.risk_engine.schemas import RuleOptions, ScoringWeights
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_CONFIG_FILE = PROJECT_ROOT / "agentguard.config.json"
+MODEL_ENV_KEYS = {"openai_api_key", "openai_base_url", "openai_model"}
 DEFAULT_DATABASE = PROJECT_ROOT / "data" / "database" / "agentguard.db"
 PRODUCT_VERSION = (PROJECT_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+
+
+def project_path(path: Path) -> Path:
+    return (PROJECT_ROOT / path).resolve()
+
+
+def checkpoint_path_for_database(database: Path) -> Path:
+    return database.with_suffix(".workflows.db")
 
 
 class Settings(BaseSettings):
@@ -23,16 +38,35 @@ class Settings(BaseSettings):
         env_file=None, hide_input_in_errors=True, populate_by_name=True
     )
 
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: EnvSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # Only the three OpenAI-compatible connection values come from the environment.
+        env_settings.env_vars = {
+            name: value
+            for name, value in env_settings.env_vars.items()
+            if name.casefold() in MODEL_ENV_KEYS
+        }
+        return init_settings, env_settings
+
     app_name: str = "AgentGuard"
     app_version: str = PRODUCT_VERSION
     debug: bool = False
     api_prefix: str = "/api/v1"
     host: str = "127.0.0.1"
-    port: int = Field(default=8000, ge=1, le=65535)
+    port: int = Field(default=8000, ge=1, le=65535, strict=True)
+    frontend_host: str = "127.0.0.1"
+    frontend_port: int = Field(default=5173, ge=1, le=65535, strict=True)
     log_level: str = "INFO"
     database_url: str = f"sqlite:///{DEFAULT_DATABASE.as_posix()}"
     log_dir: Path = PROJECT_ROOT / "data" / "logs"
-    cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
+    cors_origins: list[str] = Field(default_factory=list)
     agentguard_max_request_bytes: int = Field(
         default=2 * 1024**2, ge=1024, le=32 * 1024**2
     )
@@ -56,44 +90,12 @@ class Settings(BaseSettings):
     agentguard_graph_max_response_nodes: int = Field(default=1000, ge=1, le=1000)
     agentguard_graph_max_concurrent: int = Field(default=2, ge=1, le=4)
     agentguard_chroma_dir: Path = PROJECT_ROOT / "data" / "chroma"
-    agentguard_embedding_provider: Literal["local", "onnx", "openai"] = Field(
-        default="local",
-        validation_alias=AliasChoices(
-            "AGENTGUARD_EMBEDDING_PROVIDER", "EMBEDDING_PROVIDER"
-        ),
-    )
-    agentguard_embedding_model: str = Field(
-        default="",
-        max_length=128,
-        validation_alias=AliasChoices("AGENTGUARD_EMBEDDING_MODEL", "EMBEDDING_MODEL"),
-    )
-    agentguard_embedding_model_version: str = Field(
-        default="",
-        max_length=80,
-        validation_alias=AliasChoices(
-            "AGENTGUARD_EMBEDDING_MODEL_VERSION", "EMBEDDING_MODEL_VERSION"
-        ),
-    )
-    agentguard_embedding_dimension: int = Field(
-        default=384,
-        ge=16,
-        le=4096,
-        validation_alias=AliasChoices(
-            "AGENTGUARD_EMBEDDING_DIMENSION", "EMBEDDING_DIMENSION"
-        ),
-    )
-    agentguard_embedding_base_url: SecretStr | None = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "AGENTGUARD_EMBEDDING_BASE_URL", "EMBEDDING_BASE_URL"
-        ),
-    )
-    agentguard_embedding_api_key: SecretStr | None = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "AGENTGUARD_EMBEDDING_API_KEY", "EMBEDDING_API_KEY"
-        ),
-    )
+    agentguard_embedding_provider: Literal["local", "onnx", "openai"] = "local"
+    agentguard_embedding_model: str = Field(default="", max_length=128)
+    agentguard_embedding_model_version: str = Field(default="", max_length=80)
+    agentguard_embedding_dimension: int = Field(default=384, ge=16, le=4096)
+    agentguard_embedding_base_url: SecretStr | None = None
+    agentguard_embedding_api_key: SecretStr | None = None
     agentguard_embedding_timeout: float = Field(default=60, gt=0, le=120)
     agentguard_embedding_max_retries: int = Field(default=3, ge=0, le=5)
     agentguard_kb_embedding_batch_size: int = Field(default=32, ge=1, le=64)
@@ -107,29 +109,15 @@ class Settings(BaseSettings):
     agentguard_kb_max_context_chars: int = Field(default=20_000, ge=256, le=80_000)
     agentguard_kb_max_concurrent: int = Field(default=2, ge=1, le=4)
     agentguard_kb_timeout_seconds: float = Field(default=300, gt=0, le=1800)
-    agentguard_llm_provider: Literal["deepseek", "openai"] = "deepseek"
-    agentguard_llm_base_url: SecretStr = Field(
-        default=SecretStr("https://api.deepseek.com"),
-        validation_alias=AliasChoices(
-            "AGENTGUARD_LLM_BASE_URL", "DEEPSEEK_BASE_URL", "OPENAI_BASE_URL"
-        ),
-    )
-    agentguard_llm_api_key: SecretStr | None = None
-    deepseek_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
-    agentguard_llm_model: str = Field(
-        default="",
-        max_length=128,
-        validation_alias=AliasChoices(
-            "AGENTGUARD_LLM_MODEL", "DEEPSEEK_MODEL", "OPENAI_MODEL"
-        ),
-    )
+    openai_base_url: SecretStr | None = None
+    openai_model: str = Field(default="", max_length=128)
     agentguard_llm_timeout: float = Field(default=60, gt=0, le=180)
+    agentguard_llm_use_system_proxy: bool = True
     agentguard_llm_max_retries: int = Field(default=2, ge=0, le=4)
     agentguard_llm_temperature: float = Field(default=0.2, ge=0, le=2)
     agentguard_llm_max_tokens: int = Field(default=4096, ge=32, le=16384)
     agentguard_llm_stream_enabled: bool = True
-    agentguard_llm_thinking_mode: Literal["disabled", "enabled"] = "disabled"
     agentguard_llm_tool_enabled: bool = True
     agentguard_llm_disabled_tools: list[str] = Field(
         default_factory=list, max_length=30
@@ -142,10 +130,12 @@ class Settings(BaseSettings):
     agentguard_llm_max_messages: int = Field(default=30, ge=2, le=60)
     agentguard_llm_max_context_chars: int = Field(default=20000, ge=1000, le=60000)
     agentguard_llm_max_output_chars: int = Field(default=20000, ge=64, le=60000)
-    agentguard_llm_log_content: Literal["metadata"] = "metadata"
-    agentguard_langgraph_checkpoint_db_path: Path = (
-        PROJECT_ROOT / "data" / "database" / "workflow-checkpoints.db"
-    )
+
+    @property
+    def checkpoint_db_path(self) -> Path:
+        database = Path(make_url(self.database_url).database or "")
+        return checkpoint_path_for_database(database)
+
     agentguard_langgraph_max_parallel_agents: int = Field(default=4, ge=1, le=8)
     agentguard_langgraph_disabled_agents: list[
         Literal[
@@ -177,9 +167,7 @@ class Settings(BaseSettings):
     agentguard_approval_reminder_enabled: bool = True
     agentguard_approval_resume_timeout: float = Field(default=60, gt=0, le=120)
     agentguard_remediation_enabled: bool = True
-    agentguard_remediation_workspace_dir: Path = (
-        Path(gettempdir()) / "agentguard-remediation"
-    )
+    agentguard_remediation_workspace_dir: Path = PROJECT_ROOT / "data" / "workspace"
     agentguard_remediation_max_patch_files: int = Field(default=5, ge=1, le=10)
     agentguard_remediation_max_patch_lines: int = Field(default=300, ge=1, le=800)
     agentguard_remediation_max_retries: int = Field(default=2, ge=0, le=5)
@@ -297,17 +285,43 @@ class Settings(BaseSettings):
             )
         ):
             raise ValueError("Expected a SQLite file URL without connection parameters")
-        path = (PROJECT_ROOT / url.database).resolve()
+        path = project_path(Path(url.database))
         return str(url.set(database=path.as_posix()))
 
     @field_validator(
-        "log_dir", "agentguard_chroma_dir", "agentguard_langgraph_checkpoint_db_path"
+        "log_dir",
+        "agentguard_chroma_dir",
+        "agentguard_report_output_dir",
+        "agentguard_remediation_workspace_dir",
     )
     @classmethod
-    def normalize_log_dir(cls, value: Path) -> Path:
-        return (PROJECT_ROOT / value).resolve()
+    def normalize_data_path(cls, value: Path) -> Path:
+        return project_path(value)
+
+    @model_validator(mode="after")
+    def default_frontend_origins(self) -> "Settings":
+        if "cors_origins" not in self.model_fields_set:
+            hosts = (self.frontend_host, "localhost", "127.0.0.1")
+            self.cors_origins = [
+                f"http://{f'[{host}]' if ':' in host else host}:{self.frontend_port}"
+                for host in dict.fromkeys(hosts)
+            ]
+        return self
+
+
+def read_project_config() -> dict:
+    config = json.loads(PROJECT_CONFIG_FILE.read_text(encoding="utf-8-sig"))
+    if not isinstance(config, dict):
+        raise ValueError("Project configuration must be a JSON object")
+    if any(name.casefold() in MODEL_ENV_KEYS for name in config):
+        raise ValueError(
+            "OpenAI connection settings must come from Windows environment"
+        )
+    if {"host", "port", "api_prefix", "frontend_host", "frontend_port"} - config.keys():
+        raise ValueError("Project configuration is missing a required network setting")
+    return config
 
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    return Settings()
+    return Settings(**read_project_config())

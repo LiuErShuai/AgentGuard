@@ -45,7 +45,7 @@ try {
   assert.ok(after.usage.total_tokens > 0)
   await timeline.getByText(/已恢复工作流/).waitFor()
   await graph.getByText('知识检索', { exact: true }).waitFor()
-  await result.getByText('候选风险', { exact: true }).waitFor()
+  await result.getByText('通过复核的风险', { exact: true }).waitFor()
   if (process.argv[3]) await page.screenshot({ path: process.argv[3] })
 
   await page.getByRole('button', { name: '角色权限', exact: true }).click()

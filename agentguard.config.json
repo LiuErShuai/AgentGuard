@@ -1,0 +1,9 @@
+{
+  "host": "127.0.0.1",
+  "port": 8000,
+  "api_prefix": "/api/v1",
+  "frontend_host": "127.0.0.1",
+  "frontend_port": 5173,
+  "agentguard_approval_principals": [],
+  "agentguard_llm_use_system_proxy": false
+}

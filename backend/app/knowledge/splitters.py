@@ -108,7 +108,10 @@ def python_chunks(document: Document, symbols: list[dict], size: int):
         metadata = {
             "symbol_key": symbol["symbol_key"],
             "symbol_name": symbol["qualified_name"],
+            "symbol_short_name": symbol["qualified_name"].rsplit(".", 1)[-1],
             "symbol_type": kind,
+            "symbol_start_line": start,
+            "symbol_end_line": end,
             "module_name": symbol["module_name"],
             "signature": (symbol.get("signature") or {}).get("display", "")[:500],
         }

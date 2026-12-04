@@ -12,7 +12,13 @@ export default defineConfig({
   plugins: [vue()],
   envDir: false,
   envPrefix: [],
-  define: { __AGENTGUARD_API_PREFIX__: JSON.stringify(apiPrefix) },
-  server: { host, port, strictPort: true, proxy },
+  define: { 'import.meta.env.AGENTGUARD_API_PREFIX': JSON.stringify(apiPrefix) },
+  server: {
+    host, port, strictPort: true, proxy,
+    fs: {
+      deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc',
+        '.yarnrc.yml', '**/.git/**', '**/agentguard.config.json'],
+    },
+  },
   test: { include: ['tests/**/*.test.js'] },
 })

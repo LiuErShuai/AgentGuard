@@ -10,8 +10,8 @@ Use-RuntimeLock $folder {
     $config = Get-AgentGuardConfig
     $origin = New-Origin $config.host $config.port
     Test-PortFree $config.host $config.port
-    $frontHost = if ($env:AGENTGUARD_FRONTEND_HOST) { $env:AGENTGUARD_FRONTEND_HOST } else { '127.0.0.1' }
-    $frontPort = if ($env:AGENTGUARD_FRONTEND_PORT) { [int]$env:AGENTGUARD_FRONTEND_PORT } else { 5173 }
+    $frontHost = $config.frontend_host
+    $frontPort = $config.frontend_port
     $web = $origin
     if ($Mode -eq 'development') {
         if ($frontPort -eq $config.port) { throw 'Frontend and backend ports must differ in development.' }
@@ -19,10 +19,6 @@ Use-RuntimeLock $folder {
         Test-PortFree $frontHost $frontPort
     }
     Invoke-Backend @('-m','alembic','upgrade','head')
-    $priorPrefix = $env:VITE_API_PREFIX
-    $priorUrl = $env:AGENTGUARD_BACKEND_URL
-    $env:VITE_API_PREFIX = $config.prefix
-    $env:AGENTGUARD_BACKEND_URL = $origin
     $record = [ordered]@{ root=$ProjectRoot; mode=$Mode; api=$origin; web=$web; prefix=$config.prefix; processes=@() }
     $statePath = Join-Path $folder 'services.json'
     $run = [Guid]::NewGuid().ToString('N')
@@ -74,8 +70,5 @@ Use-RuntimeLock $folder {
             if (Get-OwnedProcess $entry) { [IO.File]::WriteAllText($entry.marker,'stop') }
         }
         throw
-    } finally {
-        $env:VITE_API_PREFIX = $priorPrefix
-        $env:AGENTGUARD_BACKEND_URL = $priorUrl
     }
 }

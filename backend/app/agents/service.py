@@ -163,12 +163,7 @@ class WorkflowService:
         with self.database.session() as session:
             if not inspect(session.connection()).has_table("agent_workflow_runs"):
                 return
-        path = self.settings.agentguard_langgraph_checkpoint_db_path
-        if (
-            "agentguard_langgraph_checkpoint_db_path"
-            not in self.settings.model_fields_set
-        ):
-            path = self.database.path.with_suffix(".workflows.db")
+        path = self.settings.checkpoint_db_path
         if path.resolve() == self.database.path.resolve():
             raise OSError("Checkpoint path equals business database")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -354,7 +349,7 @@ class WorkflowService:
             row.status = status
             row.result = {
                 key: output[key]
-                for key in ("result", "evidence", "warnings")
+                for key in ("result", "evidence", "warnings", "offered_evidence_ids")
                 if key in output
             } or None
             row.tools = output.get("tools", [])

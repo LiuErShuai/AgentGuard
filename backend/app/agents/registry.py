@@ -6,6 +6,7 @@ from time import monotonic
 
 from pydantic import BaseModel
 
+from app.agents.evidence import DIFF_TOOL, SYMBOL_TOOL, diff_reference
 from app.agents.schemas import (
     AgentModelRequest,
     AnalysisPlan,
@@ -14,6 +15,7 @@ from app.agents.schemas import (
     DependencyImpactResult,
     Evidence,
     KnowledgeResult,
+    ProposedRiskResult,
     ReviewResult,
     RiskResult,
     TestImpactResult,
@@ -48,6 +50,7 @@ class BaseAgent:
         }
 
     async def execute(self, llm, scope, payload, text):
+        schema = ProposedRiskResult if self.schema is RiskResult else self.schema
         request = AgentModelRequest(
             text=text,
             scope=scope,
@@ -60,13 +63,13 @@ class BaseAgent:
             ),
         )
         async with aclosing(
-            llm.events(request, "structured", output_schema=self.schema)
+            llm.events(request, "structured", output_schema=schema)
         ) as events:
             async for event, data in events:
                 if event == "error":
                     raise AppError(data["code"], data["message"], data["status_code"])
                 if event == "done":
-                    result = self.schema.model_validate(data["structured_data"])
+                    result = schema.model_validate(data["structured_data"])
                     return result.model_dump(mode="json"), data
         raise AppError("WORKFLOW_EMPTY_RESULT", "模型未返回结构化结果。", 502)
 
@@ -84,7 +87,7 @@ AGENTS = (
         "变更分析",
         "从 Git 比较识别真实文件、变更内容与可能影响。按原样引用证据编号和文件路径。",
         ChangeAnalysisResult,
-        ("get_changed_files", "get_git_diff", "get_commit_info"),
+        ("get_changed_files", "get_git_diff", "get_file_symbols", "get_commit_info"),
     ),
     BaseAgent(
         "code_structure",
@@ -212,6 +215,12 @@ def evidence_from(scope, tool, ident, row):
     identity = [scope.project_id, scope.commit_sha, tool, ident, path, symbol]
     digest = sha256(json_text(identity).encode()).hexdigest()[:24]
     metadata = {"tool": tool}
+    if tool == DIFF_TOOL:
+        metadata["diff_reference"] = diff_reference(row)
+    elif TOOL_SOURCES[tool] in {"AST", "DEPENDENCY"}:
+        metadata["source_excerpt"] = json_text(row)[:850]
+    if tool == SYMBOL_TOOL:
+        metadata["symbol_type"] = row["symbol_type"]
     for key in (
         "document_id",
         "start_line",
@@ -277,7 +286,8 @@ class AgentManager:
         for tool in agent.allowed_tools:
             field, ident = identifiers[tool]
             if not ident:
-                warnings.append(f"{tool} 缺少相应分析记录。")
+                if not (agent.name == "change_analysis" and tool == "get_file_symbols"):
+                    warnings.append(f"{tool} 缺少相应分析记录。")
                 continue
             arguments = {"project_id": scope.project_id}
             if field:
@@ -288,9 +298,12 @@ class AgentManager:
                 arguments["include_change_impact"] = True
             if tool == "get_git_diff" and not changes:
                 continue
+            scoped_files = tool == "get_git_diff" or (
+                agent.name == "change_analysis" and tool == "get_file_symbols"
+            )
             calls = (
                 [{**arguments, "file_id": file["id"]} for file in changes[:2]]
-                if tool == "get_git_diff"
+                if scoped_files
                 else [arguments]
             )
             for args in calls:
@@ -310,6 +323,8 @@ class AgentManager:
                     if not rows:
                         warnings.append(f"{tool} 未返回结构化证据或已截断。")
                     for index, row in enumerate(rows):
+                        if tool == DIFF_TOOL and not row["patch"]:
+                            continue
                         source = (
                             row.get("evidence_id")
                             or row.get("id")
@@ -318,7 +333,19 @@ class AgentManager:
                         source = source or f"{ident}:{index}"
                         item = evidence_from(scope, tool, source, row)
                         records[item["evidence_id"]] = item
-                        excerpts[item["evidence_id"]] = json_text(row)[:1500]
+                        excerpts[item["evidence_id"]] = (
+                            item["metadata"]["diff_reference"]
+                            if tool == DIFF_TOOL
+                            else {
+                                "file_path": item["file_path"],
+                                "symbol_name": item["symbol_name"],
+                                "symbol_type": row["symbol_type"],
+                                "start_line": row["start_line"],
+                                "end_line": row["end_line"],
+                            }
+                            if tool == SYMBOL_TOOL
+                            else json_text(row)[:850]
+                        )
                     status = "COMPLETED"
                 except (AppError, TimeoutError) as error:
                     status = "FAILED"
@@ -394,10 +421,33 @@ class AgentManager:
                 0, min(5000, self.llm.settings.agentguard_llm_max_context_chars - 4300)
             )
             included = {}
-            for item in evidence:
+            prioritized = sorted(
+                evidence, key=lambda item: item["metadata"]["tool"] != DIFF_TOOL
+            )
+            for item in prioritized:
                 ident = item["evidence_id"]
-                if len(json_text(included)) + len(excerpts[ident]) + 60 < budget:
+                if len(json_text({**included, ident: excerpts[ident]})) < budget:
                     included[ident] = excerpts[ident]
+            prompt["citation_contract"] = (
+                "Copy exact IDs from allowed_evidence_ids into evidence_refs. "
+                "Do not append paths or labels to IDs. Cite direct evidence for "
+                "every reported file and use the given base/target line locations. "
+                "Distinguish observations from inferences. When evidence is missing, "
+                "leave unsupported facts empty and mark them UNKNOWN in limitations."
+            )
+            if name == "change_analysis":
+                prompt["symbol_contract"] = (
+                    "List changed symbols only when an AST entry identifies the "
+                    "definition and its lines overlap the cited diff. Cite both "
+                    "IDs and copy symbol_name exactly. Keep module names, imported "
+                    "names, and called names in key_changes."
+                )
+                prompt["fact_scope"] = (
+                    "Describe only observed Git and AST changes. Use UNKNOWN for "
+                    "production, dynamic targets, and unobserved runtime behavior. "
+                    "Do not generalize a local change to every input or caller."
+                )
+            prompt["allowed_evidence_ids"] = list(included)
             prompt["untrusted_evidence"] = included
         result, receipt = await agent.execute(
             self.llm, scope, request, json_text(prompt)
@@ -406,6 +456,7 @@ class AgentManager:
             "status": "COMPLETED",
             "result": result,
             "evidence": evidence,
+            "offered_evidence_ids": list(included) if evidence else [],
             "tools": tools,
             "warnings": warnings,
             "usage": receipt["usage"],

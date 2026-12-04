@@ -94,6 +94,8 @@ class ChromaStore:
     def save(
         collection, rows: Iterable[tuple[str, str, dict, list[float]]], dimension: int
     ):
+        from chromadb.errors import ChromaError
+
         items = list(rows)
         if not items:
             return
@@ -102,6 +104,11 @@ class ChromaStore:
             raise AppError(
                 "EMBEDDING_INVALID_VECTOR", "向量维度与目标集合不匹配。", 502
             )
-        collection.upsert(
-            ids=ids, documents=docs, metadatas=metadata, embeddings=embeddings
-        )
+        try:
+            collection.upsert(
+                ids=ids, documents=docs, metadatas=metadata, embeddings=embeddings
+            )
+        except (ChromaError, ValueError) as error:
+            raise AppError(
+                "KNOWLEDGE_VECTOR_WRITE_FAILED", "ChromaDB 无法写入向量或元数据。", 503
+            ) from error

@@ -56,10 +56,12 @@ export const useAgentWorkflowStore = defineStore('agentWorkflow', () => {
     }
     loading.value = true
     error.value = ''
+    let streamStarted = false
     try {
       await refresh(id, version)
       if (signal.aborted) return
       loading.value = false
+      streamStarted = true
       await api.readWorkflowStream(id, cursor, signal, (event) => {
         if (signal.aborted || event.event_id <= cursor || event.workflow_run_id !== id) return
         cursor = event.event_id
@@ -77,7 +79,14 @@ export const useAgentWorkflowStore = defineStore('agentWorkflow', () => {
         if (workflowActive(selection.value?.status)) error.value = '事件流已断开，可以重新连接。'
       }
     } catch (problem) {
-      if (!signal.aborted) error.value = problem.message
+      if (!signal.aborted) {
+        if (streamStarted && problem instanceof TypeError && !options.retried) {
+          return watchRun(id, { retried: true })
+        }
+        error.value = streamStarted && problem instanceof TypeError
+          ? '事件流已断开，可以重新连接。'
+          : problem.message
+      }
     } finally {
       if (revision === version) loading.value = false
     }

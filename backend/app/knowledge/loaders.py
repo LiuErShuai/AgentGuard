@@ -64,6 +64,10 @@ class DocumentIssue(Exception):
     pass
 
 
+class DocumentParseError(DocumentIssue):
+    pass
+
+
 def digest(data: bytes | str) -> str:
     return sha256(data.encode("utf-8") if isinstance(data, str) else data).hexdigest()
 
@@ -139,7 +143,7 @@ class GitDocumentLoader:
             else:
                 text = content.decode("utf-8-sig")
         except (UnicodeError, AnalysisError) as error:
-            raise DocumentIssue("文本编码无效或含有二进制数据。") from error
+            raise DocumentParseError("文本编码无效或含有二进制数据。") from error
         content_type = (
             "source_code"
             if language == "python"
@@ -166,7 +170,7 @@ def pdf_text(content: bytes) -> tuple[str, list[int]]:
     from pypdf.errors import PdfReadError
 
     if not content.startswith(b"%PDF-"):
-        raise DocumentIssue("PDF 文件格式无效。")
+        raise DocumentParseError("PDF 文件格式无效。")
     try:
         pdf = PdfReader(BytesIO(content), strict=True)
         if pdf.is_encrypted or len(pdf.pages) > 30:
@@ -187,7 +191,7 @@ def pdf_text(content: bytes) -> tuple[str, list[int]]:
         TypeError,
         NotImplementedError,
     ) as error:
-        raise DocumentIssue("PDF 无法安全读取。") from error
+        raise DocumentParseError("PDF 无法安全读取。") from error
 
 
 def files_at(reader: GitReader, sha: str) -> tuple[list[Source], bool]:

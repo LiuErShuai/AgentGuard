@@ -19,6 +19,7 @@ from app.knowledge.history import analysis_sources
 from app.knowledge.loaders import (
     Document,
     DocumentIssue,
+    DocumentParseError,
     GitDocumentLoader,
     clean,
     digest,
@@ -160,21 +161,7 @@ class KnowledgeRuntime:
             .order_by(KnowledgeIndexJob.id)
         ).all()
         for previous in jobs:
-            if not previous.journal:
-                continue
-            for entry in previous.journal:
-                doc = session.scalar(
-                    documents_for(kb.id, entry["sha"]).where(
-                        KnowledgeDocument.file_path == entry["path"],
-                        KnowledgeDocument.index_status == "completed",
-                    )
-                )
-                self.store.delete(
-                    collection,
-                    sorted(set(entry["ids"]) - set(doc.chunk_ids if doc else [])),
-                )
-            previous.journal = []
-            session.commit()
+            self.discard_unpublished(session, previous, collection, previous.journal)
         deleting = session.scalars(
             select(KnowledgeDocument).where(
                 KnowledgeDocument.knowledge_base_id == kb.id,
@@ -186,7 +173,22 @@ class KnowledgeRuntime:
             session.delete(doc)
             session.commit()
 
+    def discard_unpublished(self, session, job, collection, entries):
+        for entry in entries:
+            doc = session.scalar(
+                documents_for(job.knowledge_base_id, entry["sha"]).where(
+                    KnowledgeDocument.file_path == entry["path"],
+                    KnowledgeDocument.index_status == "completed",
+                )
+            )
+            published = set(doc.chunk_ids) if doc else set()
+            self.store.delete(collection, sorted(set(entry["ids"]) - published))
+        job.journal = [entry for entry in job.journal if entry not in entries]
+        session.commit()
+
     def run(self, job_id: int):
+        from chromadb.errors import ChromaError
+
         with self.database.session() as session:
             job = session.get(KnowledgeIndexJob, job_id)
             if not job or job.status != "pending":
@@ -200,6 +202,8 @@ class KnowledgeRuntime:
                 terminal = "cancelled"
             except (AppError, GitReadError) as error:
                 error_message = str(error)
+            except ChromaError:
+                error_message = "ChromaDB 无法访问或校验，索引任务未完成。"
             except Exception:
                 error_message = "索引保存失败，可检查向量存储后重试。"
             session.rollback()
@@ -214,6 +218,8 @@ class KnowledgeRuntime:
                 session.commit()
 
     def index(self, session: Session, job: KnowledgeIndexJob) -> str:
+        from chromadb.errors import ChromaError
+
         kb = session.get(KnowledgeBase, job.knowledge_base_id)
         project = session.get(Project, job.project_id)
         deadline = monotonic() + self.settings.agentguard_kb_timeout_seconds
@@ -266,6 +272,8 @@ class KnowledgeRuntime:
                     self.check(session, job, deadline)
                     self.remove_document(session, collection, old)
                     existing.pop(name)
+        blocked = False
+        loader = GitDocumentLoader()
         for name, source, report in items[:max_files]:
             self.check(session, job, deadline)
             doc = existing.get(name)
@@ -282,7 +290,7 @@ class KnowledgeRuntime:
                     raw = read_blob(
                         reader, source, self.settings.agentguard_kb_max_file_bytes
                     )
-                    document = GitDocumentLoader().load(source, raw, sha)
+                    document = loader.load(source, raw, sha)
                     screened_paths.add(name)
                 elif report:
                     meta, content = report
@@ -310,27 +318,58 @@ class KnowledgeRuntime:
                 else:
                     if doc:
                         self.remove_document(session, collection, doc)
-                    raise DocumentIssue("该版本无此文件，或文件不符合索引规则。")
-                self.publish(
-                    session, job, kb, collection, provider, document, doc, deadline
-                )
+                    raise DocumentIssue(
+                        "文件类型不支持。"
+                        if not loader.supports(name)
+                        else "该版本无此文件，或文件不符合索引规则。"
+                    )
+                if (
+                    not selection
+                    and source
+                    and document.language != "pdf"
+                    and not document.content.strip()
+                ):
+                    job.skipped_documents += 1
+                    self.issue(job, name, "空白文本，无需索引。", code="EMPTY_DOCUMENT")
+                else:
+                    self.publish(
+                        session, job, kb, collection, provider, document, doc, deadline
+                    )
+            except DocumentParseError as error:
+                job.failed_documents += 1
+                self.issue(job, name, str(error), code="DOCUMENT_PARSE_FAILED")
             except DocumentIssue as error:
                 if doc and doc in session and "敏感" in str(error):
                     self.remove_document(session, collection, doc)
                 job.skipped_documents += 1
+                blocked = True
                 self.issue(job, name, str(error))
-            except (AppError, GitReadError) as error:
+            except (AppError, GitReadError, ChromaError) as error:
                 if getattr(error, "code", None) == "KNOWLEDGE_JOB_TIMEOUT":
                     raise
                 job.failed_documents += 1
-                self.issue(job, name, str(error))
+                if isinstance(error, ChromaError):
+                    self.issue(
+                        job,
+                        name,
+                        "ChromaDB 查询或校验失败。",
+                        code="KNOWLEDGE_VECTOR_ACCESS_FAILED",
+                    )
+                else:
+                    self.issue(job, name, str(error), code=getattr(error, "code", None))
+                entries = [entry for entry in job.journal if entry["path"] == name]
+                if entries:
+                    try:
+                        self.discard_unpublished(session, job, collection, entries)
+                    except ChromaError:
+                        self.issue(job, name, "未发布向量将在下次索引时清理。")
             job.processed_documents += 1
             job.progress = min(
                 99, int(job.processed_documents * 100 / max(1, job.total_documents))
             )
             session.commit()
         self.check(session, job, deadline)
-        if job.successful_documents == 0 and job.failed_documents:
+        if job.successful_documents == 0 and (job.failed_documents or blocked):
             return "failed"
         if job.successful_documents:
             kb.default_commit, kb.status = sha, "ready"
@@ -338,14 +377,17 @@ class KnowledgeRuntime:
             session.commit()
         return (
             "partial"
-            if partial or job.failed_documents or job.skipped_documents
+            if partial or job.failed_documents or blocked or job.journal
             else "completed"
         )
 
     @staticmethod
-    def issue(job, name, reason):
+    def issue(job, name, reason, *, code=None):
         if len(job.issues) < MAX_ISSUES:
-            job.issues = [*job.issues, {"path": name, "reason": reason}]
+            issue = {"path": name, "reason": reason}
+            if code:
+                issue["code"] = code
+            job.issues = [*job.issues, issue]
 
     def vector_chunks(self, kb, document, symbols, budget):
         settings = self.settings
@@ -414,6 +456,8 @@ class KnowledgeRuntime:
             )
 
     def publish(self, session, job, kb, collection, provider, document, old, deadline):
+        from chromadb.errors import ChromaError
+
         if not document.content.strip():
             raise DocumentIssue("文件为空或没有可提取文本。")
         symbols = collect_symbols(session, kb, document, deadline - monotonic())
@@ -498,7 +542,11 @@ class KnowledgeRuntime:
         job.reused_chunks += reused
         job.successful_documents += 1
         session.commit()
-        self.store.delete(collection, sorted(previous - set(ids)))
+        try:
+            self.store.delete(collection, sorted(previous - set(ids)))
+        except ChromaError:
+            self.issue(job, document.file_path, "旧向量将在下次索引时清理。")
+            return
         job.journal = [entry for entry in job.journal if entry != journal_entry]
         session.commit()
 

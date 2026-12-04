@@ -106,7 +106,7 @@ try {
     const job = await start('开始索引', fixture.base, 'partial')
     assert.ok(job.embedded_chunks > 0 && job.failed_documents === 0)
     const progress = region('索引进度')
-    await text('失败或跳过文件（1）', progress).click()
+    await text('索引明细（1）', progress).click()
     await text('docs/unsafe.md', progress).waitFor()
     const docs = region('索引文档')
     await button('README.md', docs).click()

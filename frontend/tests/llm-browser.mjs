@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core'
 import { frontendOrigin, localConfig } from '../local-config.js'
 
 const origin = frontendOrigin(localConfig())
-const scope = JSON.parse(process.env.AGENTGUARD_LLM_SCOPE || '{}')
+const scope = JSON.parse(process.env.AGENTGUARD_E2E_LLM_SCOPE || '{}')
 assert.ok(scope.project_id && scope.knowledge_base_id && scope.commit_sha)
 const browser = await chromium.launch({ channel: 'msedge' })
 const page = await browser.newPage({ viewport: { width: 1480, height: 1100 } })

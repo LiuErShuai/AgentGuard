@@ -5,6 +5,7 @@ import StatusTag from '../../components/common/StatusTag.vue'
 import { useRoute, useRouter } from 'vue-router'
 import EvidenceGraph from '../../components/reports/EvidenceGraph.vue'
 import ReportChart from '../../components/reports/ReportChart.vue'
+import RiskNarrative from '../../components/risk/RiskNarrative.vue'
 import { colors, series } from '../../components/reports/reportCharts.js'
 import { useApprovalStore } from '../../stores/approvals.js'
 import { useReportContext } from '../../stores/reportContext.js'
@@ -350,7 +351,7 @@ function evidenceDestination(item) {
               <EvidenceGraph :graph="section.data.graph" kind="risk" @select="evidenceFocus(section,$event)" />
               <details v-for="finding in section.data.findings" :key="finding.finding_id">
                 <summary>{{ finding.title || finding.finding_id }} · {{ finding.score?.severity }}</summary>
-                <p>{{ finding.description }}</p>
+                <RiskNarrative :finding="finding" />
                 <button type="button" v-for="id in finding.evidence_refs" :key="id" @click="evidenceFocus(section,id)">{{ id }}</button>
               </details>
               <article v-for="item in section.data.evidence.filter((item)=>item.evidence_id===selectedEvidence)" :key="item.evidence_id" class="report-evidence" aria-live="polite">

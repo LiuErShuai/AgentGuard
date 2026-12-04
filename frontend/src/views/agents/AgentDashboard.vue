@@ -9,6 +9,7 @@ import { listKnowledge } from '../../api/knowledge.js'
 import { getProjects } from '../../api/projects.js'
 import { getStructureAnalyses } from '../../api/structures.js'
 import WorkflowGraph from '../../components/agents/WorkflowGraph.vue'
+import RiskNarrative from '../../components/risk/RiskNarrative.vue'
 import StatusTag from '../../components/common/StatusTag.vue'
 import { numericContext, useReportContext } from '../../stores/reportContext.js'
 import { finished, useAgentWorkflowStore, workflowActive } from '../../stores/agentWorkflow.js'
@@ -274,21 +275,39 @@ function timestamp(value) {
       </section>
       <section v-if="report" class="panel workflow-panel workflow-details" aria-label="分析结果">
         <h2>{{ current.status === 'PAUSED' ? '待复核结果' : '分析结果' }}</h2>
-        <p v-if="report.review_result">人工复核参考 · {{ report.review_result.summary }}</p>
-        <strong>候选风险</strong>
+        <p v-if="report.review_result">
+          <strong>{{ report.review_result.passed ? '自动复核通过' : '自动复核未通过' }}</strong>
+          · 人工复核参考 · {{ report.review_result.summary }}
+        </p>
+        <strong>通过复核的风险</strong>
         <p v-if="!report.risk_findings.length">没有通过出处校验和复核的风险条目。</p>
         <ul v-else class="workflow-findings">
           <li v-for="finding in report.risk_findings" :key="finding.finding_id">
             <strong>{{ finding.severity }} · {{ finding.title }}</strong>
-            <p>{{ finding.description }} · {{ finding.basis }}</p>
+            <RiskNarrative :finding="finding" />
+            <p>{{ finding.basis }}</p>
             <a v-for="reference in finding.evidence_refs" :key="reference" :href="'#' + reference">{{ reference }} </a>
           </li>
         </ul>
+        <details v-if="Object.keys(report.risk_review_reasons || {}).length">
+          <summary>未发布的候选风险</summary>
+          <ul>
+            <li v-for="(reason, id) in report.risk_review_reasons" :key="id">
+              <code>{{ id }}</code> · {{ reason }}
+            </li>
+          </ul>
+        </details>
         <strong>证据</strong>
         <ul class="workflow-findings">
           <li v-for="item in report.evidence_registry" :id="item.evidence_id" :key="item.evidence_id">
             <strong>{{ item.source_type }}</strong> · {{ item.file_path || item.content_summary }}
             <p><code>{{ item.evidence_id }}</code> · 来源 {{ item.source_id }}</p>
+            <ul v-if="item.metadata?.diff_reference?.locations?.length">
+              <li v-for="(location, index) in item.metadata.diff_reference.locations" :key="index">
+                {{ location.side === 'base' ? '基准' : '目标' }} · {{ location.file_path }}
+                · L{{ location.start_line }}–{{ location.end_line }} · <code>{{ location.commit_sha }}</code>
+              </li>
+            </ul>
           </li>
         </ul>
         <details v-if="report.limitations.length"><summary>分析限制</summary><ul><li v-for="note in report.limitations" :key="note">{{ note }}</li></ul></details>

@@ -72,7 +72,10 @@ class Evidence(Closed):
 
 
 class SpecialistResult(Closed):
-    evidence_refs: list[str] = Field(max_length=50)
+    evidence_refs: list[str] = Field(
+        max_length=50,
+        description="Exact IDs from allowed_evidence_ids. No paths or labels.",
+    )
     limitations: list[Short] = Field(max_length=10)
 
 
@@ -116,6 +119,36 @@ class TestImpactResult(SpecialistResult):
     regression_scope: list[Short] = Field(max_length=12)
 
 
+class CodeFact(Closed):
+    kind: Literal["FILE_CHANGED", "RETURN_CHANGED", "IMPORT_ADDED", "CALL_ADDED"]
+    evidence_ref: str
+    before: Short | None = Field(
+        default=None, description="Exact old return expression for RETURN_CHANGED."
+    )
+    after: Short | None = Field(
+        default=None,
+        description="Exact new return expression, added import, or added call.",
+    )
+    sample_input: float | None = Field(
+        default=None,
+        ge=-1_000_000,
+        le=1_000_000,
+        description="Optional input for a static one-variable arithmetic example.",
+    )
+
+
+class ScopedInference(Closed):
+    statement: Short
+    scope: Short
+    evidence_refs: list[str] = Field(min_length=1, max_length=6)
+
+
+class RiskNarrative(Closed):
+    facts: list[CodeFact] = Field(min_length=1, max_length=4)
+    inferences: list[ScopedInference] = Field(max_length=3)
+    unknowns: list[Short] = Field(max_length=5)
+
+
 class RiskFinding(Closed):
     finding_id: Short
     title: Short
@@ -125,9 +158,20 @@ class RiskFinding(Closed):
     basis: Short
     affected_files: list[Short] = Field(max_length=12)
     affected_symbols: list[Short] = Field(max_length=12)
-    evidence_refs: list[str] = Field(min_length=1, max_length=12)
+    evidence_refs: list[str] = Field(
+        min_length=1,
+        max_length=12,
+        description="Exact IDs from the evidence map that support this finding.",
+    )
     recommendations: list[Short] = Field(max_length=8)
     limitations: list[Short] = Field(max_length=8)
+    narrative: RiskNarrative | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+
+class ProposedRiskFinding(RiskFinding):
+    narrative: RiskNarrative
 
 
 class RiskResult(Closed):
@@ -135,11 +179,15 @@ class RiskResult(Closed):
     limitations: list[Short] = Field(max_length=12)
 
 
+class ProposedRiskResult(RiskResult):
+    findings: list[ProposedRiskFinding] = Field(max_length=30)
+
+
 class ReviewResult(Closed):
     passed: bool
     quality_level: Literal["adequate", "limited", "insufficient"]
-    verified_findings: list[str] = Field(max_length=40)
-    rejected_findings: list[str] = Field(max_length=40)
+    verified_findings: list[str] = Field(max_length=100)
+    rejected_findings: list[str] = Field(max_length=100)
     missing_evidence: list[Short] = Field(max_length=12)
     inconsistencies: list[Short] = Field(max_length=12)
     required_followups: list[Short] = Field(max_length=12)
@@ -148,6 +196,17 @@ class ReviewResult(Closed):
 
 class AgentGuardAnalysisReport(Closed):
     workflow_run_id: UUID
+    risk_dispositions: dict[
+        str,
+        Literal[
+            "CANDIDATE",
+            "INSUFFICIENT_EVIDENCE",
+            "REJECTED",
+            "VERIFIED",
+            "REVIEW_BUDGET_EXCEEDED",
+        ],
+    ] = Field(default_factory=dict)
+    risk_review_reasons: dict[str, str] = Field(default_factory=dict)
     project_id: Id
     comparison_id: Id
     commit_sha: SHA

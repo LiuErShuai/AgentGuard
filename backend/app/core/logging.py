@@ -18,9 +18,7 @@ class RedactingFormatter(logging.Formatter):
             {
                 secret.get_secret_value()
                 for secret in (
-                    settings.deepseek_api_key,
                     settings.openai_api_key,
-                    settings.agentguard_llm_api_key,
                     settings.agentguard_embedding_api_key,
                 )
                 if secret and secret.get_secret_value()

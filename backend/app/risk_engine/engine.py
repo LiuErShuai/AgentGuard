@@ -5,6 +5,7 @@ from collections.abc import Iterable
 import networkx as nx
 from pydantic import ValidationError
 
+from app.agents.risk_narrative import unsupported_narrative
 from app.agents.schemas import RiskFinding as AgentRiskFinding
 from app.risk_engine.context import digest, public_path
 from app.risk_engine.schemas import (
@@ -46,6 +47,7 @@ def normalize(ctx):
         evidence = [ctx.evidence.get(ref) for ref in item.evidence_refs]
         if (
             any(ref is None for ref in evidence)
+            or unsupported_narrative(item)
             or not set(paths).issubset(
                 {ref.file_path for ref in evidence if ref and ref.file_path}
             )
@@ -69,6 +71,7 @@ def normalize(ctx):
                 limitations=item.limitations,
                 candidate=True,
                 original_severity=item.severity,
+                narrative=item.narrative,
             )
         )
     return findings

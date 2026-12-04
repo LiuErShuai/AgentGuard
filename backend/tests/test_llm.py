@@ -16,7 +16,7 @@ from app.core.exceptions import AppError
 from app.llm.model_manager import ModelManager
 from app.llm.service import UsageTracker, parse_json, public_text
 from app.llm.tools import ToolRegistry, require_path
-from app.schemas.llm import CodeExplanation, Scope
+from app.schemas.llm import ChatRequest, CodeExplanation, Scope
 from tests.knowledge_fixture import build, snapshot
 from tests.test_projects import migrate
 
@@ -57,8 +57,9 @@ class Model:
 
 @pytest.fixture
 def app_client(settings, tmp_path):
-    settings.agentguard_llm_api_key = SecretStr("synthetic-configured-key")
-    settings.agentguard_llm_model = "fixture-chat"
+    settings.openai_api_key = SecretStr("synthetic-configured-key")
+    settings.openai_base_url = SecretStr("https://example.invalid/v1")
+    settings.openai_model = "fixture-chat"
     settings.agentguard_llm_max_retries = 1
     settings.agentguard_chroma_dir = tmp_path / "chroma"
     db = Database(settings)
@@ -71,36 +72,138 @@ def app_client(settings, tmp_path):
         db.close_database()
 
 
-def test_config_alias_and_absent_model(monkeypatch):
-    for key in (
-        "AGENTGUARD_LLM_MODEL",
-        "DEEPSEEK_MODEL",
-        "OPENAI_MODEL",
-        "AGENTGUARD_LLM_API_KEY",
-        "DEEPSEEK_API_KEY",
-        "OPENAI_API_KEY",
-    ):
-        monkeypatch.delenv(key, raising=False)
+def test_reads_openai_environment(monkeypatch):
     monkeypatch.setenv("DEBUG", "release")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-key-only")
     monkeypatch.setenv("OPENAI_BASE_URL", "https://api.deepseek.com/")
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "fixture-key-only")
+    monkeypatch.setenv("OPENAI_MODEL", "fixture-chat")
     monkeypatch.setenv("EMBEDDING_MODEL", "fictional-embedding")
     settings = Settings()
-    assert (
-        not settings.debug
-        and settings.agentguard_embedding_model == "fictional-embedding"
-    )
+    assert not settings.debug
+    assert settings.agentguard_embedding_model == ""
     assert "fixture-key-only" not in repr(settings)
     manager = ModelManager(settings)
+    assert manager.credential.get_secret_value() == "fixture-key-only"
+    assert manager.require("fixture-chat") == "https://api.deepseek.com"
+    assert manager.metadata()["model"] == "fixture-chat"
+    assert manager.metadata()["capabilities_verified"] is False
+    with pytest.raises(AppError) as unknown:
+        manager.require("other-model")
+    assert unknown.value.code == "LLM_MODEL_NOT_ALLOWED"
+
+
+@pytest.mark.parametrize(
+    ("variable", "value", "code"),
+    [
+        ("OPENAI_API_KEY", None, "LLM_KEY_MISSING"),
+        ("OPENAI_API_KEY", "   ", "LLM_KEY_MISSING"),
+        ("OPENAI_BASE_URL", None, "LLM_BASE_URL_MISSING"),
+        ("OPENAI_BASE_URL", "  ", "LLM_BASE_URL_MISSING"),
+        ("OPENAI_BASE_URL", "http://example.invalid/v1", "LLM_INVALID_ENDPOINT"),
+        ("OPENAI_BASE_URL", "https://example.invalid:99999/v1", "LLM_INVALID_ENDPOINT"),
+        (
+            "OPENAI_BASE_URL",
+            "https://example.invalid/v1/chat/completions",
+            "LLM_INVALID_ENDPOINT",
+        ),
+        ("OPENAI_MODEL", None, "LLM_MODEL_MISSING"),
+        ("OPENAI_MODEL", "  ", "LLM_MODEL_MISSING"),
+    ],
+)
+def test_invalid_or_missing_openai_configuration(monkeypatch, variable, value, code):
+    for name, baseline in (
+        ("OPENAI_API_KEY", "fixture-key"),
+        ("OPENAI_BASE_URL", "https://example.invalid/v1"),
+        ("OPENAI_MODEL", "fixture-chat"),
+    ):
+        monkeypatch.setenv(name, baseline)
+    if value is None:
+        monkeypatch.delenv(variable)
+    else:
+        monkeypatch.setenv(variable, value)
+    manager = ModelManager(Settings())
     with pytest.raises(AppError) as missing:
         manager.require()
-    assert missing.value.code == "LLM_MODEL_MISSING"
-    monkeypatch.setenv("OPENAI_MODEL", "fixture-chat")
-    assert ModelManager(Settings()).require() == "https://api.deepseek.com"
-    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    assert missing.value.code == code
+    health = asyncio.run(manager.health(probe=True))
+    assert (health["status"], health["code"], health["probed"]) == (
+        "unavailable",
+        code,
+        False,
+    )
+
+
+def test_legacy_model_environment_is_ignored(monkeypatch):
+    for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in {
+        "AGENTGUARD_LLM_API_KEY": "legacy-key",
+        "AGENTGUARD_LLM_BASE_URL": "https://legacy.invalid",
+        "AGENTGUARD_LLM_MODEL": "legacy-model",
+        "AGENTGUARD_LLM_PROVIDER": "legacy-provider",
+        "AGENTGUARD_LLM_THINKING_MODE": "legacy-thinking",
+        "AGENTGUARD_LLM_TIMEOUT": "not-a-number",
+        "AGENTGUARD_LLM_PRICE_TABLE": "not-json",
+        "AGENTGUARD_LLM_TOOL_ENABLED": "false",
+        "DEEPSEEK_API_KEY": "legacy-deepseek-key",
+        "DEEPSEEK_BASE_URL": "https://api.deepseek.com",
+        "DEEPSEEK_MODEL": "legacy-deepseek-model",
+    }.items():
+        monkeypatch.setenv(name, value)
+    settings = Settings()
+    assert settings.openai_api_key is None
+    assert settings.openai_base_url is None
+    assert not settings.openai_model
+    assert settings.agentguard_llm_timeout == 60
+    assert not settings.agentguard_llm_price_table
+    assert settings.agentguard_llm_tool_enabled is True
     with pytest.raises(AppError) as missing:
-        ModelManager(Settings()).require()
+        ModelManager(settings).require()
     assert missing.value.code == "LLM_KEY_MISSING"
+
+
+def test_chat_openai_receives_only_the_unified_model_configuration(
+    app_client, monkeypatch
+):
+    service = app_client.app.state.llm
+    workflows = app_client.app.state.workflows
+    assert workflows.llm is service
+    assert workflows.manager.llm.manager is service.manager
+    constructor = {}
+    fake = Model()
+
+    def create_model(**options):
+        constructor.update(options)
+        return fake
+
+    monkeypatch.setattr("app.llm.model_manager.ChatOpenAI", create_model)
+    monkeypatch.setenv("DEEPSEEK_MODEL", "ignored")
+    assert service.manager.get_chat_model(ChatRequest(text="fixture")) is fake
+    assert constructor["model"] == "fixture-chat"
+    assert constructor["base_url"] == "https://example.invalid/v1"
+    assert constructor["api_key"] is service.settings.openai_api_key
+    assert "extra_body" not in constructor
+
+
+def test_configured_health_does_not_claim_upstream_verification(app_client):
+    health = app_client.get(LLM + "/health").json()
+    assert health["status"] == "ready"
+    assert health["probed"] is False
+    assert health["capabilities_verified"] is False
+
+
+def test_startup_reports_missing_model_settings(settings):
+    settings.openai_api_key = SecretStr("startup-private-key")
+    settings.openai_base_url = None
+    settings.openai_model = "fixture-chat"
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/api/v1/health").status_code == 200
+        health = client.get(LLM + "/health", params={"probe": True}).json()
+        assert health["code"] == "LLM_BASE_URL_MISSING"
+        assert health["probed"] is False
+    log = (settings.log_dir / "agentguard.log").read_text(encoding="utf-8")
+    assert "LLM_BASE_URL_MISSING" in log
+    assert "startup-private-key" not in log
 
 
 def test_prompt_version_messages_metadata_and_repeat(app_client, monkeypatch):

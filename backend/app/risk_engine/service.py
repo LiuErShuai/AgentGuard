@@ -177,7 +177,7 @@ class RiskService:
                     POLICY_VERSION,
                     self.settings.agentguard_risk_max_findings,
                     self.settings.agentguard_risk_graph_max_nodes,
-                    self.llm.settings.agentguard_llm_model if ai else None,
+                    self.llm.settings.openai_model if ai else None,
                     ai,
                 ]
             )

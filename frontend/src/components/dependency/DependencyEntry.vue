@@ -1,6 +1,6 @@
 <script setup>
 import { ElButton } from 'element-plus'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getComparisonDependencies, getStructureDependencies } from '../../api/dependencies.js'
 import { getStructureAnalyses } from '../../api/structures.js'
@@ -11,31 +11,36 @@ import { normalizeError } from '../../utils/error.js'
 const props = defineProps({ comparisonId: Number, structureId: Number, structureStatus: String })
 const router = useRouter()
 const store = useDependenciesStore()
-const { run, loading, errors } = latestRequests()
+const { run, cancel, loading, errors } = latestRequests()
 const structures = ref([])
 const records = ref([])
 const error = ref('')
 const roots = ref('.')
 const thirdParty = ref('')
-const selected = ref('')
+/** @type {import('vue').Ref<number | null>} */
+const selected = ref(null)
 const latest = computed(() => records.value[0])
 const split = (value) => value.split(',').map((item) => item.trim()).filter(Boolean)
 
 watch(() => [props.comparisonId, props.structureId], ([comparison, structure]) => {
-  selected.value = structure || ''
+  selected.value = structure ?? null
   records.value = structures.value = []
   error.value = ''
   if (structure || comparison) {
     run('history', (options) => structure ? getStructureDependencies(structure, { page_size: 5 }, options)
       : getComparisonDependencies(comparison, { page_size: 5 }, options), (value) => { records.value = value.items })
-  }
+  } else cancel('history')
   if (!structure && comparison) {
     run('structures', (options) => getStructureAnalyses(comparison, { page_size: 20 }, options), (value) => {
       structures.value = value.items.filter((item) => ['completed', 'partial'].includes(item.status))
-      selected.value = structures.value[0]?.id || ''
+      selected.value = structures.value[0]?.id ?? null
     })
-  }
+  } else cancel('structures')
 }, { immediate: true })
+onBeforeUnmount(() => {
+  cancel('history')
+  cancel('structures')
+})
 
 async function create() {
   if (!selected.value || store.creating) return

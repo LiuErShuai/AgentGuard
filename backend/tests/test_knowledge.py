@@ -7,6 +7,8 @@ from time import monotonic, sleep
 import httpx
 import pytest
 from alembic.config import Config
+from chromadb.api.models.Collection import Collection
+from chromadb.errors import InternalError
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 
@@ -26,6 +28,7 @@ from app.knowledge.loaders import (
 from app.knowledge.retrieval import build_context, rerank
 from app.knowledge.splitters import chunks, split_text
 from app.models.knowledge import KnowledgeBase
+from tests.git_fixture import git
 from tests.knowledge_fixture import ORDER, ORDER_PATH, build, snapshot
 from tests.test_projects import migrate
 
@@ -272,6 +275,276 @@ def search(client, resource, sha=None, **params):
     )
     assert result.status_code == 200, result.text
     return result.json()
+
+
+def test_mixed_code_retrieval_quality_and_historical_symbols(kb_environment, tmp_path):
+    client, _, _, _, _ = kb_environment
+    root = tmp_path / "retrieval"
+    root.mkdir()
+    (root / "services").mkdir()
+    git(root, "init", "--template=", "-b", "main")
+    order = "services/order_service.py"
+    payment = "services/payment_service.py"
+    refund = "services/refund_service.py"
+    paths = {
+        "app.py": "from services.order_service import process_order\n\n"
+        "def order_total(total):\n    return process_order(total)\n",
+        "services/__init__.py": "",
+        order: "from services.payment_service import settle as charge\n\n"
+        "def process_order(total):\n    return charge(total)\n",
+        payment: "def settle(amount):\n    return amount * 2\n",
+        refund: "def settle(amount):\n    return amount - 1\n",
+        "README.md": "# Historical order_total process_order settle notes\n\n"
+        + "process_order order_total settle calculation import dependency.\n" * 22,
+    }
+    for name, content in paths.items():
+        (root / name).write_text(content, encoding="utf-8")
+    git(root, "add", "--all")
+    git(root, "commit", "-m", "Baseline synthetic source")
+    base = git(root, "rev-parse", "HEAD")
+    (root / payment).write_text(
+        "def settle(amount):\n    return amount * 3\n", encoding="utf-8"
+    )
+    long_source = (
+        "def extended_total(total):\n"
+        + "".join(
+            f"    total += {value}  # step in the synthetic total\n"
+            for value in range(65)
+        )
+        + "    return total\n"
+    )
+    (root / order).write_text(paths[order] + "\n" + long_source, encoding="utf-8")
+    git(root, "add", "--all")
+    git(root, "commit", "-m", "Change synthetic multiplier and add long function")
+    target = git(root, "rev-parse", "HEAD")
+    pid = client.post(
+        PREFIX + "/projects",
+        json={"name": "Retrieval QA", "repository_path": str(root)},
+    ).json()["id"]
+    for sha in (base, target):
+        comparison = client.post(
+            f"{PREFIX}/projects/{pid}/comparisons",
+            json={"compare_mode": "parent", "target_commit": sha},
+        ).json()["comparison_id"]
+        structure = client.post(
+            f"{PREFIX}/comparisons/{comparison}/structure-analyses"
+        ).json()["id"]
+        assert (
+            client.post(
+                f"{PREFIX}/structure-analyses/{structure}/dependency-analyses"
+            ).status_code
+            == 201
+        )
+    kb = create_kb(client, pid, "Mixed code quality")
+    resource = f"{PREFIX}/knowledge-bases/{kb['id']}"
+    for sha in (base, target):
+        assert index(client, resource, sha)["status"] == "completed"
+    assert any(
+        item["file_path"].startswith(":analysis/")
+        for item in client.get(resource + "/documents").json()["items"]
+    )
+    benchmark = [
+        ("order_total()", target, {("app.py", "order_total")}),
+        ("process_order(7)", target, {(order, "process_order")}),
+        ("services.payment_service.settle(7)", target, {(payment, "settle")}),
+        (
+            "How does process_order() call its payment dependency?",
+            target,
+            {(order, "process_order")},
+        ),
+        (
+            "What does process_order() import from services.payment_service?",
+            target,
+            {(order, "process_order")},
+        ),
+        (
+            "Historical implementation of services.payment_service.settle()",
+            base,
+            {(payment, "settle")},
+        ),
+        (
+            "Explain order_total() and process_order() using code and analysis",
+            target,
+            {("app.py", "order_total"), (order, "process_order")},
+        ),
+        ("services.refund_service.settle()", target, {(refund, "settle")}),
+        ("extended_total()", target, {(order, "extended_total")}),
+    ]
+    metrics = []
+    listed = set()
+    for question, sha, expected in benchmark:
+        result = search(client, resource, sha, query=question, top_k=3)
+        actual = [(row["file_path"], row["symbol_name"]) for row in result["results"]]
+        matches = set(actual) & expected
+        first = next((n for n, row in enumerate(actual, 1) if row in expected), 0)
+        metrics.append(
+            (len(matches) / len(expected), len(matches) / 3, 1 / first if first else 0)
+        )
+        assert matches == expected, (question, actual)
+        items = result["context"]["items"]
+        for item in items:
+            if (sha, item["evidence_id"]) in listed:
+                continue
+            listed.add((sha, item["evidence_id"]))
+            assert item["commit_sha"] == sha
+            proof = client.get(
+                resource
+                + f"/documents/{item['document_id']}/chunks/{item['evidence_id']}"
+            )
+            assert proof.status_code == 200
+            raw = proof.json()
+            assert raw["metadata"]["project_id"] == pid
+            assert raw["metadata"]["commit_sha"] == sha
+            assert raw["metadata"]["source_path"] == item["source_path"]
+            assert raw["metadata"]["start_line"] == item["start_line"]
+            assert raw["content"].startswith(item["content"])
+    print(
+        "RAG Recall@3, Precision@3, MRR",
+        [sum(column) / len(metrics) for column in zip(*metrics, strict=True)],
+    )
+
+    one = search(client, resource, target, query="process_order(7)", top_k=1)
+    contents = {row["context_role"]: row["content"] for row in one["context"]["items"]}
+    assert "return charge(total)" in contents["definition"]
+    assert "from services.payment_service import settle as charge" in contents["import"]
+    assert "return amount * 3" in contents["dependency"]
+    assert one["context"]["code_coverage"]["status"] == "AVAILABLE"
+    assert (
+        "return amount * 2"
+        in search(
+            client, resource, base, query="services.payment_service.settle()", top_k=1
+        )["context"]["items"][0]["content"]
+    )
+    ambiguous = search(client, resource, target, query="settle()", top_k=1)["context"]
+    assert ambiguous["code_coverage"]["ambiguous_symbols"] == ["settle"]
+    assert not any(row["context_role"] == "definition" for row in ambiguous["items"])
+    unknown = search(
+        client, resource, target, query="Explain nonexistent_total()", top_k=3
+    )["context"]
+    assert unknown["code_coverage"]["status"] == "UNKNOWN"
+    assert unknown["code_coverage"]["missing_symbols"] == ["nonexistent_total"]
+    long = search(client, resource, target, query="extended_total()", top_k=1)[
+        "context"
+    ]
+    parts = [row for row in long["items"] if row["context_role"] == "definition"]
+    assert len(parts) > 1 and long["code_coverage"]["status"] == "AVAILABLE"
+    assert "\n".join(row["content"] for row in parts) == long_source.rstrip()
+
+
+def test_index_distinguishes_empty_text_unsupported_files_and_parse_failures(
+    kb_environment, tmp_path
+):
+    client, _, _, _, _ = kb_environment
+    root = tmp_path / "status"
+    root.mkdir()
+    git(root, "init", "--template=", "-b", "main")
+    (root / "README.md").write_text("# Order notes\nOrder rules.\n", encoding="utf-8")
+    (root / "__init__.py").touch()
+    (root / "unsupported.bin").write_bytes(b"\x00\xff")
+    git(root, "add", "--all")
+    git(root, "commit", "-m", "Valid documents and routine exclusions")
+    base = git(root, "rev-parse", "HEAD")
+    (root / "bad.pdf").write_bytes(b"invalid pdf")
+    git(root, "add", "--all")
+    git(root, "commit", "-m", "One corrupted document")
+    target = git(root, "rev-parse", "HEAD")
+    response = client.post(
+        PREFIX + "/projects",
+        json={"name": "Status fixture", "repository_path": str(root)},
+    )
+    assert response.status_code == 201
+    kb = create_kb(client, response.json()["id"])
+    resource = f"{PREFIX}/knowledge-bases/{kb['id']}"
+
+    completed = index(client, resource, base)
+    assert completed["status"] == "completed" and completed["progress"] == 100
+    assert completed["processed_documents"] == completed["total_documents"] == 2
+    assert completed["successful_documents"] == completed["skipped_documents"] == 1
+    assert completed["failed_documents"] == 0 and completed["total_chunks"] == 1
+    assert [(issue["path"], issue["code"]) for issue in completed["issues"]] == [
+        ("__init__.py", "EMPTY_DOCUMENT")
+    ]
+    repeat = index(client, resource, base)
+    assert repeat["status"] == "completed" and repeat["total_chunks"] == 1
+    assert repeat["embedded_chunks"] == 0 and repeat["reused_chunks"] == 1
+
+    partial = index(client, resource, target)
+    assert partial["status"] == "partial" and partial["progress"] == 100
+    assert partial["processed_documents"] == 3
+    assert partial["successful_documents"] == partial["failed_documents"] == 1
+    assert any(
+        item.get("code") == "DOCUMENT_PARSE_FAILED" and item["path"] == "bad.pdf"
+        for item in partial["issues"]
+    )
+    hit = search(client, resource, target, min_similarity=-1, top_k=1)["results"][0]
+    assert hit["file_path"] == "README.md" and hit["commit_sha"] == target
+    assert hit["metadata"]["source_type"] == "git" and hit["start_line"] == 1
+    assert hit["metadata"]["chunk_index"] == 0
+
+    for filename, reason, failures in (
+        ("bad.pdf", "PDF", 1),
+        ("unsupported.bin", "不支持", 0),
+        ("__init__.py", "为空", 0),
+    ):
+        failed = index(client, resource, target, files=[filename])
+        assert failed["status"] == "failed" and failed["successful_documents"] == 0
+        assert failed["failed_documents"] == failures
+        assert failed["issues"][0]["path"] == filename
+        assert reason in failed["issues"][0]["reason"]
+    assert not git(root, "--no-optional-locks", "status", "--porcelain")
+
+
+@pytest.mark.parametrize(
+    ("stage", "code"),
+    [
+        ("embedding", "EMBEDDING_UNAVAILABLE"),
+        ("chroma", "KNOWLEDGE_VECTOR_WRITE_FAILED"),
+    ],
+)
+def test_index_operational_failure_keeps_successful_documents(
+    kb_environment, monkeypatch, stage, code
+):
+    client, _, _, fixture, project = kb_environment
+    kb = create_kb(client, project)
+    resource = f"{PREFIX}/knowledge-bases/{kb['id']}"
+    embed = Provider.embed_documents
+    upsert = Collection.upsert
+
+    def broken_embedding(provider, texts):
+        if any("create_order" in text for text in texts):
+            raise AppError(
+                "EMBEDDING_UNAVAILABLE", "Synthetic embedding unavailable.", 503
+            )
+        return embed(provider, texts)
+
+    def broken_upsert(collection, **kwargs):
+        upsert(collection, **kwargs)
+        if kwargs["metadatas"][0]["file_path"] == ORDER_PATH:
+            raise InternalError("Synthetic storage failure after writing")
+
+    if stage == "embedding":
+        monkeypatch.setattr(Provider, "embed_documents", broken_embedding)
+    else:
+        monkeypatch.setattr(Collection, "upsert", broken_upsert)
+    failed = index(client, resource, fixture["base"], files=[ORDER_PATH])
+    assert failed["status"] == "failed" and failed["failed_documents"] == 1
+    assert failed["issues"][0]["code"] == code
+    partial = index(client, resource, fixture["base"], files=[ORDER_PATH, "README.md"])
+    assert partial["status"] == "partial" and partial["successful_documents"] == 1
+    assert partial["failed_documents"] == 1 and partial["skipped_documents"] == 0
+    assert (
+        partial["issues"][0]["path"] == ORDER_PATH
+        and partial["issues"][0]["code"] == code
+    )
+    stats = client.get(resource + "/statistics").json()
+    assert (
+        stats["consistent"]
+        and stats["chunks"] == stats["vectors"] == partial["total_chunks"]
+    )
+    response = search(
+        client, resource, fixture["base"], query="architecture", min_similarity=-1
+    )
+    assert {row["file_path"] for row in response["results"]} == {"README.md"}
 
 
 def test_real_index_query_incremental_history_and_cleanup(kb_environment):

@@ -127,6 +127,7 @@ class UnifiedAnalysisContext(BaseModel):
     ast_summary: dict | None = None
     dependency_summary: dict | None = None
     retrieved_knowledge: list[dict] = Field(default_factory=list)
+    code_coverage: dict | None = None
     evidence_references: list[str] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
 

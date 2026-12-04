@@ -8,6 +8,10 @@ const httpMessages = {
 }
 
 export class RequestError extends Error {
+  /**
+   * @param {string} message
+   * @param {{kind?: string, code?: string, status?: number}} options
+   */
   constructor(message, { kind = 'unknown', code, status } = {}) {
     super(message)
     this.name = 'RequestError'

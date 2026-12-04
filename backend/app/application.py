@@ -82,6 +82,13 @@ def create_app(
                     logger.error(
                         "Database initialization failed (%s)", type(error).__name__
                     )
+                model_health = await llm.manager.health(probe=False)
+                if model_health["status"] != "ready":
+                    logger.warning(
+                        "Model configuration unavailable (%s): %s",
+                        model_health["code"],
+                        model_health["message"],
+                    )
                 logger.info("Backend started")
                 async with workflows.startup():
                     async with approval_runtime.startup():

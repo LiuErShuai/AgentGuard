@@ -1,18 +1,48 @@
 // @vitest-environment jsdom
 import { createPinia, setActivePinia } from 'pinia'
-import { createApp } from 'vue'
+import { createApp, h, nextTick, ref } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 import * as api from '../src/api/dependencies.js'
+import { getStructureAnalyses } from '../src/api/structures.js'
+import DependencyEntry from '../src/components/dependency/DependencyEntry.vue'
 import ImpactSummary from '../src/components/dependency/ImpactSummary.vue'
 import { useDependenciesStore } from '../src/stores/dependencies.js'
 import { expression } from '../src/utils/dependency.js'
 
 vi.mock('../src/api/dependencies.js')
+vi.mock('../src/api/structures.js')
 beforeEach(() => {
   vi.resetAllMocks()
   setActivePinia(createPinia())
   for (const method of ['getCircularDependencies', 'getChangeImpact', 'getImpactHistory', 'getDependencyNodes']) {
     api[method].mockResolvedValue({ items: [] })
+  }
+})
+
+it('keeps the explicit structure when the old comparison request completes', async () => {
+  let completeList
+  getStructureAnalyses.mockImplementation(() => new Promise((resolve) => { completeList = resolve }))
+  api.getComparisonDependencies.mockResolvedValue({ items: [] })
+  api.getStructureDependencies.mockResolvedValue({ items: [] })
+  api.createDependencyAnalysis.mockResolvedValue(undefined)
+  const structure = ref()
+  const router = createRouter({ history: createMemoryHistory(), routes: [] })
+  const host = document.createElement('div')
+  const app = createApp({ render: () => h(DependencyEntry, {
+    comparisonId: 1, structureId: structure.value,
+  }) }).use(createPinia()).use(router)
+  app.mount(host)
+  try {
+    structure.value = 22
+    await nextTick()
+    completeList({ items: [{ id: 11, status: 'completed' }] })
+    await vi.waitFor(() => expect(getStructureAnalyses.mock.calls[0][2].signal.aborted).toBe(true))
+    await nextTick()
+    host.querySelector('button').click()
+    expect(api.createDependencyAnalysis).toHaveBeenCalledWith(22, expect.any(Object))
+  } finally {
+    app.unmount()
   }
 })
 

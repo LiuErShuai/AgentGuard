@@ -3,7 +3,9 @@ import { normalizeError } from './error.js'
 
 export function latestRequests() {
   const pending = new Map()
+  /** @type {Record<string, boolean>} */
   const loading = reactive({})
+  /** @type {Record<string, string>} */
   const errors = reactive({})
 
   function cancel(key) {

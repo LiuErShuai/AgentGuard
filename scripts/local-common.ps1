@@ -13,9 +13,14 @@ function Invoke-Backend {
     } finally { Pop-Location }
 }
 function Get-AgentGuardConfig { Invoke-Backend @('-m','app.local_runtime','config') | ConvertFrom-Json }
+function Get-ProjectPath {
+    param([string]$Path)
+    if ([IO.Path]::IsPathRooted($Path)) { return [IO.Path]::GetFullPath($Path) }
+    [IO.Path]::GetFullPath((Join-Path $ProjectRoot $Path))
+}
 function Get-RuntimePath {
     param([string]$Directory)
-    [IO.Path]::GetFullPath($(if ($Directory) { $Directory } else { Join-Path $ProjectRoot 'data\runtime' }))
+    Get-ProjectPath $(if ($Directory) { $Directory } else { 'data\runtime' })
 }
 function New-Origin {
     param([string]$Name,[int]$Port)

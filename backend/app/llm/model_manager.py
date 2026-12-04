@@ -8,6 +8,8 @@ from app.core.config import Settings
 from app.core.exceptions import AppError
 
 TRANSIENT = {429, 500, 502, 503, 504}
+API_PROVIDER = "openai_compatible"
+MISSING_CONFIGURATION = {"LLM_KEY_MISSING", "LLM_BASE_URL_MISSING", "LLM_MODEL_MISSING"}
 
 
 def failure(error: Exception) -> AppError:
@@ -47,11 +49,13 @@ class ModelManager:
 
     @property
     def endpoint(self) -> str:
-        raw = (
-            self.settings.agentguard_llm_base_url.get_secret_value().strip().rstrip("/")
-        )
+        base_url = self.settings.openai_base_url
+        raw = base_url.get_secret_value().strip().rstrip("/") if base_url else ""
+        if not raw:
+            raise AppError("LLM_BASE_URL_MISSING", "请设置 OPENAI_BASE_URL。", 503)
         try:
             url = urlsplit(raw)
+            port = url.port
             secure = url.scheme == "https" or (
                 url.scheme == "http"
                 and url.hostname in {"localhost", "127.0.0.1", "::1"}
@@ -59,47 +63,46 @@ class ModelManager:
             if (
                 secure
                 and url.hostname
-                and not (url.username or url.password or url.query or url.fragment)
+                and (port is None or port > 0)
+                and url.username is None
+                and url.password is None
+                and not (url.query or url.fragment)
+                and not any(
+                    character.isspace() or ord(character) < 32 for character in raw
+                )
                 and not url.path.endswith("/chat/completions")
             ):
-                if (
-                    self.settings.agentguard_llm_provider != "deepseek"
-                    or url.hostname
-                    in {"api.deepseek.com", "localhost", "127.0.0.1", "::1"}
-                ):
-                    return raw
+                return raw
         except ValueError:
             pass
-        raise AppError("LLM_INVALID_ENDPOINT", "模型服务地址配置无效。", 503)
+        raise AppError(
+            "LLM_INVALID_ENDPOINT", "OPENAI_BASE_URL 不是有效的 API 根地址。", 503
+        )
 
     def require(self, selected=None):
         if not self.credential or not self.credential.get_secret_value().strip():
-            raise AppError("LLM_KEY_MISSING", "未配置模型服务密钥。", 503)
-        if not self.settings.agentguard_llm_model.strip():
-            raise AppError("LLM_MODEL_MISSING", "未配置对话模型名称。", 503)
-        if selected and selected != self.settings.agentguard_llm_model:
+            raise AppError("LLM_KEY_MISSING", "请设置 OPENAI_API_KEY。", 503)
+        endpoint = self.endpoint
+        if not self.settings.openai_model.strip():
+            raise AppError("LLM_MODEL_MISSING", "请设置 OPENAI_MODEL。", 503)
+        if selected and selected != self.settings.openai_model:
             raise AppError("LLM_MODEL_NOT_ALLOWED", "所选模型未登记。", 422)
-        return self.endpoint
+        return endpoint
 
     @property
     def credential(self):
-        settings = self.settings
-        if settings.agentguard_llm_api_key:
-            return settings.agentguard_llm_api_key
-        if settings.agentguard_llm_provider == "deepseek":
-            return settings.deepseek_api_key or settings.openai_api_key
-        return settings.openai_api_key
+        return self.settings.openai_api_key
 
     def metadata(self) -> dict:
         s = self.settings
         return {
-            "provider": s.agentguard_llm_provider,
-            "model": s.agentguard_llm_model or None,
+            "provider": API_PROVIDER,
+            "model": s.openai_model or None,
             "stream": s.agentguard_llm_stream_enabled,
-            "tools": s.agentguard_llm_tool_enabled
-            and s.agentguard_llm_thinking_mode == "disabled",
+            "tools": s.agentguard_llm_tool_enabled,
             "structured": s.agentguard_llm_json_enabled,
-            "thinking": s.agentguard_llm_thinking_mode,
+            "thinking": None,
+            "capabilities_verified": False,
         }
 
     def get_chat_model(self, request):
@@ -107,22 +110,19 @@ class ModelManager:
         s = self.settings
         if self._model is None:
             self._transport = httpx.AsyncClient(
-                timeout=s.agentguard_llm_timeout, follow_redirects=False
+                timeout=s.agentguard_llm_timeout,
+                follow_redirects=False,
+                trust_env=s.agentguard_llm_use_system_proxy,
             )
-            options = {}
-            if s.agentguard_llm_provider == "deepseek":
-                options["extra_body"] = {
-                    "thinking": {"type": s.agentguard_llm_thinking_mode}
-                }
             self._model = ChatOpenAI(
-                model=s.agentguard_llm_model,
+                model=s.openai_model,
                 api_key=self.credential,
                 base_url=endpoint,
                 max_retries=0,
                 use_responses_api=False,
                 stream_usage=True,
+                openai_proxy=None,
                 http_async_client=self._transport,
-                **options,
             )
         overrides = request.overrides
         return self._model.bind(
@@ -162,14 +162,17 @@ class ModelManager:
 
     async def health(self, probe: bool) -> dict:
         data = self.metadata()
+        probed = False
         try:
             endpoint = self.require()
             if probe:
                 async with httpx.AsyncClient(
                     timeout=min(15, self.settings.agentguard_llm_timeout),
                     follow_redirects=False,
+                    trust_env=self.settings.agentguard_llm_use_system_proxy,
                 ) as client:
                     key = self.credential.get_secret_value()
+                    probed = True
                     response = await client.get(
                         endpoint + "/models", headers={"Authorization": f"Bearer {key}"}
                     )
@@ -179,13 +182,13 @@ class ModelManager:
                         raise AppError(
                             "LLM_MODEL_UNAVAILABLE", "配置的模型未出现在模型目录。", 503
                         )
-            return {**data, "status": "ready", "probed": probe}
+            return {**data, "status": "ready", "probed": probed}
         except Exception as error:
             problem = failure(error)
             return {
                 **data,
                 "status": "unavailable",
-                "probed": probe,
+                "probed": probed,
                 "code": problem.code,
                 "message": problem.message,
             }

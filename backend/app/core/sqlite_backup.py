@@ -10,6 +10,8 @@ from pathlib import Path
 from shutil import copyfileobj
 from tempfile import TemporaryDirectory
 
+from app.core.config import PROJECT_ROOT
+
 
 def open_readonly(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True)
@@ -83,7 +85,7 @@ def main() -> None:
     args = parser.parse_args()
     action = create if args.operation == "create" else restore
     try:
-        action(args.source, args.destination)
+        action(PROJECT_ROOT / args.source, PROJECT_ROOT / args.destination)
     except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as error:
         parser.exit(1, f"SQLite operation failed ({type(error).__name__}): {error}\n")
 

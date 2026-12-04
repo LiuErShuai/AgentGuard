@@ -11,9 +11,11 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 from uuid import UUID
 
-from app.core.config import get_settings
+from app.core.config import PROJECT_ROOT, checkpoint_path_for_database, get_settings
 from app.core.database import Database
 from app.core.sqlite_backup import create, digest, open_readonly, restore
+
+BUNDLED_CHECKPOINT = "workflow.db"
 
 
 def require_regular(path: Path) -> None:
@@ -48,8 +50,8 @@ def copy_storage(source: Path, destination: Path) -> None:
             copyfile(path, output)
 
 
-def check_storage(root: Path, database: Path) -> None:
-    for store in (root / "chroma" / "chroma.sqlite3", root / "workflow.db"):
+def check_storage(root: Path, database: Path, checkpoint: Path) -> None:
+    for store in (root / "chroma" / "chroma.sqlite3", checkpoint):
         if store.is_file():
             with closing(open_readonly(store)) as copy:
                 if copy.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
@@ -79,6 +81,7 @@ def snapshot(destination: Path) -> None:
         raise FileExistsError("A new backup directory is required")
     settings = get_settings()
     db = Database(settings)
+    checkpoint = settings.checkpoint_db_path
     try:
         with TemporaryDirectory(dir=destination.parent) as temporary:
             root = Path(temporary) / "bundle"
@@ -87,7 +90,7 @@ def snapshot(destination: Path) -> None:
                 db.path,
                 settings.agentguard_chroma_dir,
                 settings.agentguard_report_output_dir,
-                settings.agentguard_langgraph_checkpoint_db_path,
+                checkpoint,
             ):
                 if source.exists() and destination.is_relative_to(source.resolve()):
                     raise ValueError(
@@ -96,16 +99,16 @@ def snapshot(destination: Path) -> None:
             create(db.path, root / "business")
             copy_storage(settings.agentguard_chroma_dir, root / "chroma")
             copy_storage(settings.agentguard_report_output_dir, root / "reports")
-            checkpoint = settings.agentguard_langgraph_checkpoint_db_path
+            bundled_checkpoint = root / BUNDLED_CHECKPOINT
             if checkpoint.exists():
                 require_regular(checkpoint)
                 with (
                     closing(open_readonly(checkpoint)) as original,
-                    closing(sqlite3.connect(root / "workflow.db")) as copy,
+                    closing(sqlite3.connect(bundled_checkpoint)) as copy,
                 ):
                     original.backup(copy)
                     copy.execute("PRAGMA journal_mode=DELETE")
-            check_storage(root, root / "business/database.sqlite")
+            check_storage(root, root / "business/database.sqlite", bundled_checkpoint)
             manifest = {
                 "format": 1,
                 "product_version": settings.app_version,
@@ -140,8 +143,15 @@ def recover(bundle: Path, destination: Path) -> None:
         }
         if manifest["format"] != 1 or manifest["files"] != actual:
             raise ValueError("Backup contents do not match their manifest")
-        restore(root / "business", root / "agentguard.db")
-        check_storage(root, root / "agentguard.db")
+        database = root / "agentguard.db"
+        checkpoint = checkpoint_path_for_database(database)
+        bundled_checkpoint = root / BUNDLED_CHECKPOINT
+        if checkpoint.exists():
+            raise ValueError("Restored checkpoint path already exists in the bundle")
+        if bundled_checkpoint.is_file():
+            bundled_checkpoint.rename(checkpoint)
+        restore(root / "business", database)
+        check_storage(root, database, checkpoint)
         root.rename(destination)
 
 
@@ -153,9 +163,11 @@ def main() -> None:
     args = parser.parse_args()
     try:
         if args.action == "backup":
-            snapshot(args.destination.resolve())
+            snapshot((PROJECT_ROOT / args.destination).resolve())
         elif args.bundle:
-            recover(args.bundle.absolute(), args.destination.resolve())
+            recover(
+                PROJECT_ROOT / args.bundle, (PROJECT_ROOT / args.destination).resolve()
+            )
         else:
             parser.error("restore requires --bundle")
     except (ValueError, OSError, sqlite3.Error, KeyError, TypeError) as error:

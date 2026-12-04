@@ -52,4 +52,19 @@ describe('workflow state and SSE', () => {
     expect(store.events.map((event) => event.workflow_run_id)).toEqual(['second'])
     expect(finished(store.selection.status)).toBe(true)
   })
+
+  it('reconnects a broken network stream from the last event at most once', async () => {
+    api.getWorkflow.mockResolvedValue({ id: 'run', status: 'RUNNING' })
+    api.readWorkflowStream.mockImplementationOnce(async (id, after, signal, receive) => {
+      receive({ workflow_run_id: id, event_id: 7, status: 'RUNNING' })
+      throw new TypeError('connection reset')
+    }).mockRejectedValue(new TypeError('still offline'))
+
+    const store = useAgentWorkflowStore()
+    await store.watchRun('run')
+
+    expect(api.readWorkflowStream.mock.calls.map((call) => call[1])).toEqual([0, 7])
+    expect(store.events.map((event) => event.event_id)).toEqual([7])
+    expect(store.error).toContain('可以重新连接')
+  })
 })

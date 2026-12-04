@@ -8,7 +8,7 @@ describe('API 请求', () => {
     const data = { status: 'healthy', service: 'AgentGuard Backend' }
     await expect(request.get('/health', {
       adapter: async (config) => {
-        expect(config.baseURL).toBe(__AGENTGUARD_API_PREFIX__)
+        expect(config.baseURL).toBe(import.meta.env.AGENTGUARD_API_PREFIX)
         expect(config.headers.get('Accept')).toBe('application/json')
         expect(config.timeout).toBe(10_000)
         return { data }
@@ -60,19 +60,25 @@ describe('API 请求', () => {
 })
 
 describe('公开配置', () => {
+  const baseConfig = {
+    host: '127.0.0.1', port: 8000, api_prefix: '/api/v1',
+    frontend_host: '127.0.0.1', frontend_port: 5173,
+  }
+
   it('支持覆写端口、后端地址与 API 前缀', () => {
     expect(localConfig({
-      AGENTGUARD_FRONTEND_PORT: '5188',
-      AGENTGUARD_BACKEND_URL: 'http://127.0.0.1:8009',
-      VITE_API_PREFIX: '/local/v2',
+      ...baseConfig,
+      frontend_port: 5188,
+      port: 8009,
+      api_prefix: '/local/v2',
     })).toMatchObject({ port: 5188, backendOrigin: 'http://127.0.0.1:8009', apiPrefix: '/local/v2' })
   })
 
   it.each([
-    { AGENTGUARD_FRONTEND_PORT: '0' },
-    { AGENTGUARD_BACKEND_URL: 'file:///tmp' },
-    { VITE_API_PREFIX: '//example.invalid' },
-  ])('拒绝非法配置 %o', (env) => {
-    expect(() => localConfig(env)).toThrow()
+    { frontend_port: 0 },
+    { host: 'file:///tmp' },
+    { api_prefix: '//example.invalid' },
+  ])('拒绝非法配置 %o', (override) => {
+    expect(() => localConfig({ ...baseConfig, ...override })).toThrow()
   })
 })

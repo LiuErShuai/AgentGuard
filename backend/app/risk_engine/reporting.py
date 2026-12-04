@@ -51,6 +51,13 @@ def sections(report):
                 f"证据 {', '.join(item.evidence_refs)}",
             ]
         )
+        if item.narrative:
+            findings.append(f"代码事实 · {item.description}")
+            findings.extend(
+                f"风险推断 · {entry.statement}（适用范围 {entry.scope}）"
+                for entry in item.narrative.inferences
+            )
+            findings.extend(f"未确认 · {note}" for note in item.narrative.unknowns)
     yield "风险详细分析", findings or ["当前记录中没有通过校验的风险条目。"]
     yield (
         "影响范围分析",

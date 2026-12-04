@@ -23,8 +23,9 @@ const counts = {
     </dl>
     <p v-if="job.error_message" class="git-error">{{ job.error_message }}</p>
     <details v-if="job.issues.length" class="dependency-graph-list">
-      <summary>失败或跳过文件（{{ job.issues.length }}）</summary>
+      <summary>索引明细（{{ job.issues.length }}）</summary>
       <ul><li v-for="(item, index) in job.issues" :key="index">
+        <span v-if="item.code === 'EMPTY_DOCUMENT'">正常跳过 · </span>
         <code>{{ item.path }}</code> {{ item.reason }}
       </li></ul>
     </details>

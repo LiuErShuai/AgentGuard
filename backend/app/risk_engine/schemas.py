@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from app.agents.schemas import Category, Severity
+from app.agents.schemas import Category, RiskNarrative, Severity
 from app.schemas.knowledge import SHA
 from app.schemas.llm import Closed, Id
 
@@ -72,6 +72,9 @@ class SeedFinding(Closed):
     limitations: list[str] = Field(default_factory=list)
     candidate: bool = False
     original_severity: Severity | None = None
+    narrative: RiskNarrative | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class RiskConfidence(Closed):

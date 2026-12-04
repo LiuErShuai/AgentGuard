@@ -253,12 +253,16 @@ class ReadEvidence:
 
     def diff(self, args):
         row = self.checked_file(args)
+        comparison = self.session.get(ComparisonRecord, args.comparison_id)
         detail = self.git.file(args.comparison_id, args.file_id)
         patch = safe_content(detail.patch_text or "")
         return {
             "file_id": row.id,
             "path": row.new_path or row.old_path,
+            "old_path": row.old_path,
+            "new_path": row.new_path,
             "comparison_id": args.comparison_id,
+            "base_commit_sha": comparison.base_commit_sha,
             "commit_sha": self.scope.commit_sha,
             "patch": patch[:2500],
             "truncated": row.truncated or len(patch) > 2500,
@@ -454,16 +458,15 @@ class ReadEvidence:
                 ),
             ),
         )
-        documents = {
-            row["evidence_id"]: row["document_id"] for row in result["results"]
-        }
         return {
             "commit_sha": result["commit_sha"],
-            "evidence": [
-                {**row, "document_id": documents[row["evidence_id"]]}
-                for row in result["context"]["items"]
-            ],
+            "evidence": result["context"]["items"],
             "warnings": result["warnings"],
+            **(
+                {"code_coverage": result["context"]["code_coverage"]}
+                if "code_coverage" in result["context"]
+                else {}
+            ),
         }
 
     def document(self, args):
@@ -771,6 +774,7 @@ def build_context(session, runtime, scope, request) -> UnifiedAnalysisContext:
         )
         retrieved = reader.search(arguments)
         result.retrieved_knowledge = retrieved["evidence"]
+        result.code_coverage = retrieved.get("code_coverage")
         result.limitations.extend(retrieved["warnings"])
         result.evidence_references.extend(
             row["evidence_id"] for row in result.retrieved_knowledge

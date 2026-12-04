@@ -34,7 +34,6 @@ def test_combined_backup_verifies_and_restores_to_new_directory(
     settings.database_url = f"sqlite:///{database.as_posix()}"
     settings.agentguard_chroma_dir = tmp_path / "chroma"
     settings.agentguard_report_output_dir = tmp_path / "reports"
-    settings.agentguard_langgraph_checkpoint_db_path = tmp_path / "workflow.db"
     monkeypatch.setattr("app.core.data_bundle.get_settings", lambda: settings)
     with closing(sqlite3.connect(database)) as db:
         db.executescript(

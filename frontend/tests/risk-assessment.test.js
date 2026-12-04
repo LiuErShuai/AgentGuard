@@ -1,6 +1,9 @@
+// @vitest-environment jsdom
 import { createPinia, setActivePinia } from 'pinia'
+import { createApp } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../src/api/riskAssessment.js'
+import RiskNarrative from '../src/components/risk/RiskNarrative.vue'
 import { selectableBaseline, useRiskAssessmentStore } from '../src/stores/riskAssessment.js'
 
 vi.mock('../src/api/riskAssessment.js', () => ({
@@ -48,4 +51,27 @@ describe('risk assessment console', () => {
     expect(api.makeReport).toHaveBeenCalledWith('current')
     expect(store.reports).toHaveLength(1)
   })
+})
+
+it('labels verified facts separately from scoped inferences and unknowns', () => {
+  const node = document.createElement('div')
+  const app = createApp(RiskNarrative, { finding: {
+    description: 'The new return expression is total * 3.',
+    narrative: {
+      facts: [{ evidence_ref: 'ev_formula' }],
+      inferences: [{ statement: 'Existing callers may need checks.', scope: 'Order totals' }],
+      unknowns: ['Production impact'],
+    },
+  } })
+  app.mount(node)
+  try {
+    expect([...node.querySelectorAll('strong')].map((el) => el.textContent))
+      .toEqual(['代码事实', '风险推断', '未知内容'])
+    expect(node.querySelector('p').textContent).toBe('The new return expression is total * 3.')
+    expect(node.querySelector('code').textContent).toBe('ev_formula')
+    expect(node.textContent).toContain('适用范围 Order totals')
+    expect(node.textContent).toContain('Production impact')
+  } finally {
+    app.unmount()
+  }
 })

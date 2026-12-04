@@ -15,11 +15,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\start.ps1
 
 使用脚本输出的本机地址。默认应用在 `http://127.0.0.1:8000`，Swagger 在 `/docs`。正式模式由 FastAPI 提供前端生产构建和 API。开发模式可运行 `start.ps1 -Mode development`。使用 `status.ps1`、`restart.ps1`、`stop.ps1` 管理服务。
 
-[用户手册](docs/user-guide/README.md) · [开发者手册](docs/developer-guide/README.md) · [安装部署](docs/operations/deployment.md) · [备份与恢复](docs/operations/backup-and-recovery.md) · [1.0.0 发布说明](docs/releases/v1.0.0.md) · [最终验收](docs/acceptance/Phase-16-summary.md)
+[用户手册](docs/user-guide/README.md) · [开发者手册](docs/developer-guide/README.md) · [本地安装与运行](docs/operations/deployment.md) · [备份与恢复](docs/operations/backup-and-recovery.md) · [开发验收记录](docs/acceptance/Phase-16-summary.md)
 
-最终交付收尾记录包含真实 DeepSeek 结果、源码包校验、候选提交和运行限制。模型配置与敏感值的处理见本机环境变量说明。
+AgentGuard 供个人在 Windows 上运行。安装依赖后即可从源码启动。模型配置与敏感值由本机环境变量管理。
 
-[最终交付报告](docs/acceptance/final-delivery-summary.md) · [最终发布说明](docs/releases/v1.0.0-final-release.md) · [已知限制](docs/acceptance/final-known-limitations.md) · [安全边界](docs/operations/final-security-boundaries.md) · [环境变量](docs/operations/environment-configuration.md)
+[开发与验证记录](docs/acceptance/final-delivery-summary.md) · [已知限制](docs/acceptance/final-known-limitations.md) · [安全边界](docs/operations/final-security-boundaries.md) · [环境变量](#配置)
 
 ```mermaid
 flowchart LR
@@ -54,37 +54,32 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m alembic current
 ```
 
-启动前先对所选数据库执行迁移。使用自定义 `DATABASE_URL` 时，请在同一终端设置它之后再执行迁移和启动。已有业务数据库应先备份；Phase 03 的初始迁移可以在已有 Phase 01 SQLite 文件上增量建表。项目页面提示尚未迁移时，运行上面的 `upgrade head`。
+启动前先对所选数据库执行迁移。使用自定义 `database_url` 时，请在同一终端设置它之后再执行迁移和启动。已有业务数据库应先备份；Phase 03 的初始迁移可以在已有 Phase 01 SQLite 文件上增量建表。项目页面提示尚未迁移时，运行上面的 `upgrade head`。
 
 ## 配置
 
-后端通过 `backend/app/core/config.py` 读取 Windows 环境变量。以下示例只影响当前 PowerShell 和其子进程。
+[agentguard.config.json](agentguard.config.json) 是项目内部配置入口。后端的完整默认值与校验规则在 `backend/app/core/config.py`。Windows 环境变量只用于 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL`。
 
-```powershell
-$env:HOST = '127.0.0.1'
-$env:PORT = '8000'
-$env:DEBUG = 'false'
-$env:CORS_ORIGINS = '["http://127.0.0.1:5173","http://localhost:5173"]'
-```
-
-| 变量 | 默认值 |
+| JSON 字段 | 默认值 |
 | --- | --- |
-| `APP_NAME` / `APP_VERSION` | `AgentGuard` / `1.0.0` |
-| `DEBUG` | `false`。设为 `true` 启用自动重载 |
-| `API_PREFIX` | `/api/v1` |
-| `HOST` / `PORT` | `127.0.0.1` / `8000` |
-| `LOG_LEVEL` | `INFO` |
-| `DATABASE_URL` | 指向 `data/database/agentguard.db` 的 SQLite 文件 URL |
-| `LOG_DIR` | `data/logs/` |
-| `CORS_ORIGINS` | 示例中的两个本地前端地址，使用 JSON 数组 |
+| `host` / `port` | `127.0.0.1` / `8000` |
+| `frontend_host` / `frontend_port` | `127.0.0.1` / `5173` |
+| `api_prefix` | `/api/v1` |
+| `debug` / `log_level` | `false` / `INFO` |
+| `cors_origins` | 根据前端设置生成本机来源，可用 JSON 数组覆盖 |
+| `database_url` | `sqlite:///data/database/agentguard.db` |
+| `log_dir` | `data/logs/` |
+| `agentguard_chroma_dir` / `agentguard_report_output_dir` | `data/chroma/` / `data/reports/` |
+| `agentguard_remediation_workspace_dir` | `data/workspace/`。分析 AgentGuard 自身时，可在此字段填写独立于源仓库的绝对路径 |
+| `agentguard_approval_principals` | `[]`。需要审批、报告或任务登录时，在这里登记本地身份 |
 
-SQLite 支持如 `sqlite:///data/database/alternate.db` 的文件 URL。数据库和日志的相对路径均以项目根目录为基准。若当前环境中的 `DEBUG` 值无法解析，可按上例为本次启动设置 `false`。
+相对路径以项目根目录为基准。修改 JSON 后重启，正式模式启动脚本会重建前端。审批身份沿用 `user_id`、`active`、`projects` 与 `token_hash`。例如 `projects: {"1": ["REVIEWER"]}` 将身份绑定到项目 ID 1。配置只保存令牌的 64 位小写 SHA-256 摘要，登录时仍使用原始令牌。不要将实际身份和摘要提交到 Git。
 
 ## 启动与验证
 
 在项目根目录执行 `.\scripts\start_backend.bat`。脚本也支持从其他目录通过完整路径启动。在 `backend/` 中可等效执行 `.\.venv\Scripts\python.exe -m app`。
 
-在 PyCharm 中选择 `backend/.venv/Scripts/python.exe` 作为解释器，新建 Python 运行配置，启动类型设为模块，模块名填 `app`，工作目录设为 `backend/`。可在该运行配置中设置本次启动所需的环境变量。
+在 PyCharm 中选择 `backend/.venv/Scripts/python.exe` 作为解释器，新建 Python 运行配置，启动类型设为模块，模块名填 `app`，工作目录设为 `backend/`。
 
 默认服务地址为 `http://127.0.0.1:8000`。
 
@@ -136,23 +131,7 @@ npm run dev
 
 如需使用独立脚本，在项目根目录执行 `.\scripts\start_frontend.bat`。安装前后端依赖后，也可在根目录用 `.\scripts\start_agentguard.bat` 一键启动。它为新启动的服务分别打开窗口，识别已响应的 AgentGuard 实例，并等待前后端响应。浏览器打开 `http://127.0.0.1:5173` 后，在工作台查看实际数据库状态。可在各服务窗口按 Ctrl+C 停止服务。
 
-| Windows 环境变量 | 默认值 |
-| --- | --- |
-| `AGENTGUARD_FRONTEND_HOST` | `127.0.0.1` |
-| `AGENTGUARD_FRONTEND_PORT` | `5173` |
-| `AGENTGUARD_BACKEND_URL` | `http://127.0.0.1:8000` |
-| `VITE_API_PREFIX` | `/api/v1` |
-
-若更改后端 `PORT` 或 `API_PREFIX`，同时设置对应的前端变量，再重启两个服务。
-
-```powershell
-$env:DEBUG = 'false'
-$env:PORT = '8010'
-$env:API_PREFIX = '/local/v1'
-$env:AGENTGUARD_BACKEND_URL = 'http://127.0.0.1:8010'
-$env:VITE_API_PREFIX = '/local/v1'
-.\scripts\start_agentguard.bat
-```
+后端地址、API 前缀和前端端口共用根目录的 `agentguard.config.json`。修改 `host`、`port`、`api_prefix`、`frontend_host` 或 `frontend_port` 后重启服务。浏览器中的 API 与 SSE 使用同源地址。
 
 Vite 开发代理将同源的 API 路径转发到 FastAPI。构建产物中的 API 地址仍是相对路径，正式部署时需提供同源代理与 SPA 路由回退。浏览器构建仅公开 API 前缀。
 
@@ -176,13 +155,13 @@ npm run test:browser
 
 本期无新增外部依赖。验证使用 Git for Windows 2.47.1。读取层需要 Git 的 `--attr-source` 和 `show-ref --exists`。部分结果带覆盖范围和截断警告，二进制行数为空。
 
-| Windows 环境变量 | 默认值 |
+| 项目 JSON 字段 | 默认值 |
 | --- | --- |
-| `AGENTGUARD_GIT_TIMEOUT_SECONDS` | 30 |
-| `AGENTGUARD_MAX_CHANGED_FILES` | 1000 |
-| `AGENTGUARD_MAX_FILE_PATCH_BYTES` | 524288 |
-| `AGENTGUARD_MAX_TOTAL_PATCH_BYTES` | 10485760 |
-| `AGENTGUARD_MAX_COMMIT_PAGE_SIZE` | 100 |
+| `agentguard_git_timeout_seconds` | 30 |
+| `agentguard_max_changed_files` | 1000 |
+| `agentguard_max_file_patch_bytes` | 524288 |
+| `agentguard_max_total_patch_bytes` | 10485760 |
+| `agentguard_max_commit_page_size` | 100 |
 
 Git 浏览器验收使用隔离 SQLite 和测试仓库。在 `backend/` 中用虚拟环境运行 `python -m tests.git_fixture <新临时目录的绝对路径>`，将 JSON 输出设置为测试进程的 `AGENTGUARD_GIT_FIXTURE`。在 `frontend/` 运行 `node tests/git-browser.mjs create`，用同一测试库重启后端后执行 `node tests/git-browser.mjs after-restart`。
 
@@ -194,14 +173,14 @@ Git 浏览器验收使用隔离 SQLite 和测试仓库。在 `backend/` 中用�
 
 支持已比较的 `.py` 和 `.pyi` 普通文本 Blob。语法支持范围由后端解释器版本决定，动态调用统一保留为未解析。部分失败、截断和超限均显示对应的分析状态。
 
-| Windows 环境变量 | 默认值 |
+| 项目 JSON 字段 | 默认值 |
 | --- | --- |
-| `AGENTGUARD_AST_MAX_FILE_BYTES` | 1048576 |
-| `AGENTGUARD_AST_MAX_FILES` | 500 |
-| `AGENTGUARD_AST_MAX_NODES` | 100000 |
-| `AGENTGUARD_AST_MAX_DEPTH` | 200 |
-| `AGENTGUARD_AST_TIMEOUT_SECONDS` | 30 |
-| `AGENTGUARD_AST_MAX_CONCURRENT` | 2 |
+| `agentguard_ast_max_file_bytes` | 1048576 |
+| `agentguard_ast_max_files` | 500 |
+| `agentguard_ast_max_nodes` | 100000 |
+| `agentguard_ast_max_depth` | 200 |
+| `agentguard_ast_timeout_seconds` | 30 |
+| `agentguard_ast_max_concurrent` | 2 |
 
 在默认 API 前缀下，`POST /comparisons/{id}/structure-analyses` 创建分析，同一路径的 GET 查询比较下的历史。`GET /structure-analyses` 查询最近记录，`/structure-analyses/{id}` 提供摘要及其 `/files`、`/symbols`、`/changes`、`/imports`、`/calls` 子资源。
 
@@ -215,14 +194,14 @@ Git 浏览器验收使用隔离 SQLite 和测试仓库。在 `backend/` 中用�
 
 关系图默认展示历史目标版本的模块。可切换基准版本，按节点、关系、路径与解析状态筛选，查看源码证据、直接使用方、静态影响范围、最短路径和循环关系。缺少 Phase 05 缓存的文件只显示模块，覆盖范围与警告随结果保存。
 
-| Windows 环境变量 | 默认值 |
+| 项目 JSON 字段 | 默认值 |
 | --- | --- |
-| `AGENTGUARD_GRAPH_MAX_NODES` | 10000 |
-| `AGENTGUARD_GRAPH_MAX_EDGES` | 50000 |
-| `AGENTGUARD_GRAPH_MAX_DEPTH` | 20 |
-| `AGENTGUARD_GRAPH_MAX_PATHS` | 20 |
-| `AGENTGUARD_GRAPH_MAX_RESPONSE_NODES` | 1000 |
-| `AGENTGUARD_GRAPH_MAX_CONCURRENT` | 2 |
+| `agentguard_graph_max_nodes` | 10000 |
+| `agentguard_graph_max_edges` | 50000 |
+| `agentguard_graph_max_depth` | 20 |
+| `agentguard_graph_max_paths` | 20 |
+| `agentguard_graph_max_response_nodes` | 1000 |
+| `agentguard_graph_max_concurrent` | 2 |
 
 默认 API 前缀为 `/api/v1`。通过 `POST /structure-analyses/{id}/dependency-analyses` 创建分析。用 `/dependency-analyses/{id}` 下的 `/graph`、`/nodes`、`/edges`、`/cycles`、`/paths`、`/change-impact` 和 `/impacts` 查询。Swagger 提供请求参数与模型。
 
@@ -234,21 +213,21 @@ Git 浏览器验收使用隔离 SQLite 和测试仓库。在 `backend/` 中用�
 
 在 `backend/` 安装依赖并迁移到 `0005_project_knowledge`。从「项目知识库」关联已登记的项目，选定 Git 提交后运行索引。检索支持 Top-K、最低相似度和来源筛选，可查看相应提交中的代码或文档片段。已保存的 AST 和依赖分析也可作为知识来源。
 
-| Windows 环境变量 | 默认值或用途 |
+| 项目 JSON 字段 | 默认值或用途 |
 | --- | --- |
-| `AGENTGUARD_CHROMA_DIR` | `data/chroma` |
-| `AGENTGUARD_EMBEDDING_PROVIDER` | `local`。可选 `onnx`、`openai` |
-| `AGENTGUARD_EMBEDDING_MODEL` | 本地默认按 Provider 选取，外部需配置 |
-| `AGENTGUARD_EMBEDDING_MODEL_VERSION` | 本地默认按 Provider 选取，外部需配置 |
-| `AGENTGUARD_EMBEDDING_DIMENSION` | 384 |
-| `AGENTGUARD_EMBEDDING_BASE_URL`、`AGENTGUARD_EMBEDDING_API_KEY` | 仅外部 Embedding 服务使用 |
-| `AGENTGUARD_EMBEDDING_TIMEOUT`、`AGENTGUARD_EMBEDDING_MAX_RETRIES` | 60 秒、3 次 |
-| `AGENTGUARD_KB_MAX_FILE_BYTES`、`AGENTGUARD_KB_MAX_FILES` | 1048576、2000 |
-| `AGENTGUARD_KB_CHUNK_SIZE`、`AGENTGUARD_KB_CHUNK_OVERLAP` | 1200、150 个字符 |
-| `AGENTGUARD_KB_MAX_CHUNKS`、`AGENTGUARD_KB_EMBEDDING_BATCH_SIZE` | 50000、32 |
-| `AGENTGUARD_KB_TOP_K`、`AGENTGUARD_KB_MAX_TOP_K` | 5、20 |
-| `AGENTGUARD_KB_MAX_CONTEXT_CHARS` | 20000 |
-| `AGENTGUARD_KB_TIMEOUT_SECONDS`、`AGENTGUARD_KB_MAX_CONCURRENT` | 300 秒、2 |
+| `agentguard_chroma_dir` | `data/chroma` |
+| `agentguard_embedding_provider` | `local`。可选 `onnx`、`openai` |
+| `agentguard_embedding_model` | 本地默认按 Provider 选取，外部需配置 |
+| `agentguard_embedding_model_version` | 本地默认按 Provider 选取，外部需配置 |
+| `agentguard_embedding_dimension` | 384 |
+| `agentguard_embedding_base_url`、`agentguard_embedding_api_key` | 仅外部 Embedding 服务使用 |
+| `agentguard_embedding_timeout`、`agentguard_embedding_max_retries` | 60 秒、3 次 |
+| `agentguard_kb_max_file_bytes`、`agentguard_kb_max_files` | 1048576、2000 |
+| `agentguard_kb_chunk_size`、`agentguard_kb_chunk_overlap` | 1200、150 个字符 |
+| `agentguard_kb_max_chunks`、`agentguard_kb_embedding_batch_size` | 50000、32 |
+| `agentguard_kb_top_k`、`agentguard_kb_max_top_k` | 5、20 |
+| `agentguard_kb_max_context_chars` | 20000 |
+| `agentguard_kb_timeout_seconds`、`agentguard_kb_max_concurrent` | 300 秒、2 |
 
 `local` 提供离线特征哈希。将 Provider 设为 `onnx` 可在本机使用 `all-MiniLM-L6-v2`。其首次下载的是模型权重，向量计算在本地进行。OpenAI 兼容服务使用独立配置，索引或检索前需要对本次发送单独授权。模型配置变化时，新建对应知识库。
 
@@ -260,18 +239,19 @@ Git 浏览器验收使用隔离 SQLite 和测试仓库。在 `backend/` 中用�
 
 ## 大模型工作台
 
-后端读取 Windows 环境中已有的 `DEEPSEEK_API_KEY`、`OPENAI_API_KEY` 及相应的 `DEEPSEEK_BASE_URL`、`OPENAI_BASE_URL`。用 `DEEPSEEK_MODEL`、`OPENAI_MODEL` 或项目专用的 `AGENTGUARD_LLM_MODEL` 指定对话模型。以下示例仅为当前 PowerShell 进程和子进程设置已通过联调的 DeepSeek 模型。
+AgentGuard 使用 OpenAI 兼容 API，通过 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` 配置对话模型。模型工作台与所有 Agent 共用这一份配置。使用 DeepSeek 时，将该账户的密钥保存为 `OPENAI_API_KEY`，Base URL 使用 API 根地址，模型名使用账户实际支持的 ID。以下示例假定启动终端已继承密钥。
 
 ```powershell
-$env:DEEPSEEK_MODEL = 'deepseek-flash'
-Set-Location backend
-.\.venv\Scripts\python.exe -m alembic upgrade head
-.\.venv\Scripts\python.exe -m app
+$env:OPENAI_BASE_URL = 'https://api.deepseek.com'
+$env:OPENAI_MODEL = 'deepseek-flash'
+.\scripts\start.ps1
 ```
 
 启动前端并访问 `/llm`。模型状态区支持连接探测。试验台支持多轮对话、结构化输出、实时流和只读工具。需要项目证据时，选定项目和历史范围，再授权对话模型接收证据。模板管理支持版本预览，调用历史显示真实用量和状态。Embedding 沿用 Phase 07 的独立配置。
 
-API 汇总在 Swagger 的 Language model 标签下，默认前缀为 `/api/v1/llm`。模型缺少配置时，项目、Git、结构、依赖和本地知识库接口可照常使用。
+API 汇总在 Swagger 的 Language model 标签下，默认前缀为 `/api/v1/llm`。启动日志和模型健康接口会指出缺少或无效的配置；项目、Git、结构、依赖和本地知识库接口可照常使用。连接探测会请求上游模型目录，结构化输出、工具调用和流式响应的支持情况由对应的真实调用单独验证。
+
+如果系统代理无法连接模型服务，可在 `agentguard.config.json` 将 `agentguard_llm_use_system_proxy` 设为 `false`，使模型探测和异步对话直连。省略该字段时沿用系统网络配置。
 
 参见[大模型架构](docs/architecture/llm-infrastructure-design.md)、[Phase 08 任务书](docs/development/Phase-08.md)和[验收总结](docs/acceptance/Phase-08-summary.md)。
 
@@ -279,7 +259,7 @@ API 汇总在 Swagger 的 Language model 标签下，默认前缀为 `/api/v1/ll
 
 安装更新后的后端依赖，并迁移至 Alembic `0007_agent_workflows`。沿用已有的 Windows 模型环境变量，启动前后端后在 `/agents` 选择已保存的 Git 比较。可选同一次比较的结构与依赖分析，以及已索引目标提交的知识库。确认外部发送范围后启动分析。工作台实时显示角色、事件和来源；勾选人工复核后可以查看待复核结果并继续。
 
-工作流历史与浏览器生成的本地访问凭据关联。服务重启后，使用原浏览器及原运行 ID 恢复。Checkpoint 默认使用业务库旁的独立文件，也可通过 `AGENTGUARD_LANGGRAPH_CHECKPOINT_DB_PATH` 配置。
+工作流历史与浏览器生成的本地访问凭据关联。服务重启后，使用原浏览器及原运行 ID 恢复。Checkpoint 路径从业务 SQLite 推导，默认是 `data/database/agentguard.workflows.db`。指定其他 `database_url` 时，Checkpoint 会放在该数据库旁，并将文件后缀替换为 `.workflows.db`。组合恢复到新目录后，用恢复出的 `agentguard.db` 启动应用即可读取同目录的 Checkpoint。
 
 参见[多 Agent 架构与 API](docs/architecture/multi-agent-architecture.md)、[Phase 09 任务书](docs/development/Phase-09.md)和[验收总结](docs/acceptance/Phase-09-summary.md)。
 
@@ -287,13 +267,13 @@ API 汇总在 Swagger 的 Language model 标签下，默认前缀为 `/api/v1/ll
 
 将后端业务库迁移至 `0008_risk_engine`。在 `/agents` 完成分析后，从同一个浏览器打开 `/risks`，选择对应工作流并生成评估。评分页展示各维度依据，证据页可聚焦单条风险，历史页选择同项目的另一个提交。报告可预览或下载为 JSON、Markdown、HTML。
 
-确定性评估无需额外模型请求。可用 Windows 环境变量 `AGENTGUARD_RISK_WEIGHTS` 和 `AGENTGUARD_RISK_RULES` 配置权重与规则阈值。AI 复核重点需在后端配置与本次操作中均获准。
+确定性评估无需额外模型请求。可用项目 JSON 字段 `agentguard_risk_weights` 和 `agentguard_risk_rules` 配置权重与规则阈值。AI 复核重点需在后端配置与本次操作中均获准。
 
 参见[风险引擎与规则](docs/architecture/risk-engine-architecture.md)、[风险 API](docs/architecture/risk-api.md)及[Phase 10 验收总结](docs/acceptance/Phase-10-summary.md)。
 
 ## 人工审批
 
-将后端迁移至 `0009_approval_governance`。为项目设置负责人、发起人和独立审批人的 Windows 环境变量配置，再在原工作流浏览器打开 `/approvals` 登录。选择已保存的风险报告，可创建审批、查看证据、复核风险并处理决定。项目负责人可管理审批策略与分配，审计员可校验审计链。
+将后端迁移至 `0009_approval_governance`。为项目设置负责人、发起人和独立审批人的项目内审批身份，再在原工作流浏览器打开 `/approvals` 登录。选择已保存的风险报告，可创建审批、查看证据、复核风险并处理决定。项目负责人可管理审批策略与分配，审计员可校验审计链。
 
 审批身份、角色配置和恢复边界参见[审批权限与 API](docs/architecture/approval-security-design.md)、[审批架构](docs/architecture/approval-system-architecture.md)和[Phase 11 验收总结](docs/acceptance/Phase-11-summary.md)。
 ## Phase 12 修复与验证
@@ -318,4 +298,4 @@ API 汇总在 Swagger 的 Language model 标签下，默认前缀为 `/api/v1/ll
 
 Windows 本地服务可通过 `/api/v1/health/ready` 检查 SQLite 和任务 Worker，通过 `/api/v1/health/dependencies` 检查 Chroma、报告存储和模型配置。备份工具可以在运行中制作一致 SQLite 快照，校验后恢复到新文件。动态项目测试需满足隔离条件，当前静态验证记录为 `NOT_RUN`。
 
-[环境变量](docs/operations/environment-configuration.md) · [备份恢复](docs/operations/backup-and-recovery.md) · [故障排查](docs/operations/troubleshooting.md) · [Phase 15 验收](docs/acceptance/Phase-15-summary.md)
+[环境变量](#配置) · [备份恢复](docs/operations/backup-and-recovery.md) · [故障排查](docs/operations/troubleshooting.md) · [Phase 15 验收](docs/acceptance/Phase-15-summary.md)
